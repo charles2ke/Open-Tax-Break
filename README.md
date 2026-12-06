@@ -6,7 +6,7 @@ resident individual income-tax
 estimates for Ireland, the Netherlands, the UK, the US, and Singapore. A country comparison shows
 how much of the same salary you would keep in each of the six countries.
 
-🔗 **Live website:** [https://charles2ke.github.io/tax-break/](https://charles2ke.github.io/tax-break/)
+🔗 **Live website:** [https://charles2ke.github.io/Open-Tax-Break/](https://charles2ke.github.io/Open-Tax-Break/)
 
 > ⚠️ **Disclaimer:** This tool is for **informational and estimation purposes only**. It is **not**
 > a substitute for professional tax advice, a chartered accountant, or the official Income Tax
@@ -294,11 +294,16 @@ npm run lint
 The frontend is published from `client/dist` to GitHub Pages by
 `.github/workflows/pages.yml` on every push to `main`.
 
-- Live URL: [https://charles2ke.github.io/tax-break/](https://charles2ke.github.io/tax-break/)
+- Live URL: [https://charles2ke.github.io/Open-Tax-Break/](https://charles2ke.github.io/Open-Tax-Break/)
 - The deployment can also be re-run manually via the workflow's `workflow_dispatch` trigger.
 - Pages builds set:
-  - `VITE_BASE_PATH=/tax-break/`
+  - `VITE_BASE_PATH` to the site's base path as reported by `actions/configure-pages`
+    (currently `/Open-Tax-Break/`), so asset URLs follow the repository name or a custom domain
   - `VITE_CALCULATION_MODE=local`
+
+GitHub does not redirect a project site's URL when the repository is renamed, so the base path
+is never hardcoded: a stale path makes the published page request its scripts and styles from a
+location that no longer exists, leaving a blank page.
 
 Before uploading the build, the workflow sets the repository's Pages source to **GitHub Actions**
 (`build_type: workflow`) via the Pages API, using the workflow's `GITHUB_TOKEN` (or
