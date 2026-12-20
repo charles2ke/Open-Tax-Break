@@ -101,7 +101,7 @@ export function NetherlandsSection({ form, onChange, step }: Props) {
               I have the 30% ruling (30%-regeling)
               <span className="block text-xs text-slate-500">
                 Exempts 30% of your employment income from tax, on salary up to the €262,000 norm
-                (maximum €73,800 tax free).
+                (maximum €78,600 tax free).
               </span>
             </span>
           </label>
