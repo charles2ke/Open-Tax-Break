@@ -481,7 +481,7 @@ function InternationalResultsView({
             />
             {result.netherlands.deductionRateAdjustment > 0 && (
               <InternationalRow
-                label="of which deduction rate adjustment (relief capped at 37.48%)"
+                label="of which deduction rate adjustment (relief capped at 37.56%)"
                 value={result.netherlands.deductionRateAdjustment}
                 currency={result.currency}
               />
@@ -574,13 +574,13 @@ function InternationalResultsView({
         {result.country === 'singapore' && (
           <>
             <InternationalRow
-              label="Income tax before rebate"
+              label={result.singapore.taxRebate > 0 ? 'Income tax before rebate' : 'Income tax'}
               value={result.incomeTax}
               currency={result.currency}
             />
             {result.singapore.taxRebate > 0 && (
               <InternationalRow
-                label="Personal income tax rebate (60%, capped at S$200)"
+                label="Personal income tax rebate"
                 value={result.singapore.taxRebate}
                 currency={result.currency}
               />
@@ -685,7 +685,7 @@ function InternationalResultsView({
                   currency={result.currency}
                 />
                 <InternationalRow
-                  label="Capital gains tax (33%)"
+                  label="Capital gains tax (31%)"
                   value={result.ireland.capitalGainsTax}
                   currency={result.currency}
                 />
@@ -746,27 +746,29 @@ function InternationalResultsView({
         contributions, local taxes, and other country-specific reliefs. It only applies tax credits
         where they are shown above.
         {result.country === 'ireland' &&
-          ' Irish figures use the 2025 bands, credits, USC rates and the 4.1% Class A employee' +
-            ' PRSI rate, and assume you are under 70 with no medical card. The PRSI tapered' +
+          ' Irish figures use the 2026 bands, credits and USC rates, a 4.2375% Class A employee' +
+            ' PRSI rate (4.2% to September and 4.35% from October 2026) and the 31% capital gains' +
+            ' tax rate for disposals from 7 October 2026 (earlier disposals were taxed at 33%),' +
+            ' and assume you are under 70 with no medical card. The PRSI tapered' +
             ' credit for low weekly earnings and the reduced USC rates for medical card holders' +
             ' are not applied.'}
         {result.country === 'uk' &&
-          ' UK figures use the 2025/26 England, Wales and Northern Ireland rates, the personal,' +
+          ' UK figures use the 2026/27 England, Wales and Northern Ireland rates, the personal,' +
             ' savings and dividend allowances, Class 1 employee National Insurance and student' +
             ' loan repayments. Scottish rates, Class 2/4 National Insurance and the marriage' +
             ' allowance are not applied.'}
         {result.country === 'us' &&
-          ' US figures use the 2025 federal brackets for your filing status, the standard or' +
+          ' US figures use the 2026 federal brackets for your filing status, the standard or' +
             ' itemised deduction, preferential capital gains rates, the child tax credit, payroll' +
-            ' taxes and the net investment income tax. State tax is estimated with single-filer' +
+            ' taxes and the net investment income tax. State tax is estimated with 2025 single-filer' +
             ' brackets, and city and county income taxes are not included.'}
         {result.country === 'singapore' &&
-          ' Singapore figures use the Year of Assessment 2025 resident rates, the $80,000 personal' +
-            ' relief cap and the 60% tax rebate capped at $200. Employer CPF contributions and the' +
-            ' Working Mother\'s Child Relief are not modelled.'}
+          ' Singapore figures use the Year of Assessment 2026 resident rates and the $80,000' +
+            ' personal relief cap; no personal income tax rebate was granted for YA 2026.' +
+            ' Employer CPF contributions and the Working Mother\'s Child Relief are not modelled.'}
         {result.country === 'netherlands' &&
-          ' Dutch figures use the 2025 Box 1, Box 2 and Box 3 rates for a taxpayer below the AOW' +
-            ' age, including the general and labour tax credits and the 37.48% cap on relief for' +
+          ' Dutch figures use the 2026 Box 1, Box 2 and Box 3 rates for a taxpayer below the AOW' +
+            ' age, including the general and labour tax credits and the 37.56% cap on relief for' +
             ' mortgage interest and personal deductions. There is no provincial or municipal' +
             ' income tax. Income-dependent healthcare contributions and allowances (toeslagen)' +
             ' are not included.'}{' '}

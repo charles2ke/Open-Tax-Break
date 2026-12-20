@@ -37,11 +37,11 @@ export const INDICATIVE_EXCHANGE_RATES: ExchangeRateTable = {
 
 /** Tax years of the rates in each non-Indian calculator; keep in step with those calculators. */
 const TAX_YEARS: Record<Exclude<TaxCountry, 'india'>, string> = {
-  ireland: '2025',
-  netherlands: '2025',
-  uk: '2025/26',
-  us: '2025',
-  singapore: 'YA 2025',
+  ireland: '2026',
+  netherlands: '2026',
+  uk: '2026/27',
+  us: '2026',
+  singapore: 'YA 2026',
 };
 
 function round2(value: number): number {
@@ -113,7 +113,7 @@ function estimateLocalTax(
  * cheaper Indian regime with the salaried standard deduction, Irish single-person credits with
  * USC and PRSI, the Dutch general and labour tax credits, the UK personal allowance with Class 1
  * National Insurance, US federal tax for a single filer with payroll taxes (plus state tax when
- * `usState` is given), and Singapore earned income relief with the tax rebate. An optional
+ * `usState` is given), and Singapore earned income relief. An optional
  * `indiaConfigOverride` (e.g. an admin-configured override) replaces the latest built-in Indian
  * configuration.
  *

@@ -22,7 +22,7 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
     tagline: 'Full Old vs New Regime comparison with deductions and capital gains.',
     features: [
       'Old vs New Regime comparison with a recommendation',
-      'FY 2021-22 to FY 2025-26 slab rates',
+      'FY 2021-22 to FY 2026-27 slab rates',
       'HRA exemption and house property (self-occupied or let-out)',
       '80C, 80D, 80CCD(1B), 80TTA/80TTB, 80E and 80G deductions',
       'Capital gains under Sections 111A, 112A and 112',
@@ -40,7 +40,7 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
     features: [
       'Income tax at 20%/40% with your standard rate cut-off point',
       'USC and PRSI on all payroll income',
-      'RSU vesting taxed as pay, share sales at 33% CGT',
+      'RSU vesting taxed as pay, share sales at 31% CGT',
       'Age-related pension/AVC relief',
       'Medical expenses and rent tax credits',
     ],
@@ -68,7 +68,7 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
     label: 'United Kingdom',
     flag: '🇬🇧',
     currency: '£ GBP',
-    tagline: 'Detailed 2025/26 estimate with savings, dividends, NI and student loans.',
+    tagline: 'Detailed 2026/27 estimate with savings, dividends, NI and student loans.',
     features: [
       'Personal allowance taper and basic/higher/additional rate bands',
       'Savings starting rate, personal savings and dividend allowances',
@@ -86,7 +86,7 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
     currency: '$ USD',
     tagline: 'Federal tax for your filing status plus the income tax of your state.',
     features: [
-      'All four filing statuses with 2025 brackets and standard deductions',
+      'All four filing statuses with 2026 brackets and standard deductions',
       'Standard or itemised deductions and above-the-line adjustments',
       'Qualified dividends and long-term gains at 0%/15%/20%',
       'Child tax credit, payroll, self-employment and net investment income taxes',
@@ -100,16 +100,15 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
     label: 'Singapore',
     flag: '🇸🇬',
     currency: 'S$ SGD',
-    tagline: 'YA 2025 estimate with personal reliefs, donations and the tax rebate.',
+    tagline: 'YA 2026 estimate with personal reliefs and donations.',
     features: [
       'Resident progressive rates from 0% to 24%',
       'Employment, director fee, rental and other income',
       'Earned income, CPF, SRS and family reliefs with the $80,000 cap',
       '250% deduction for approved donations',
-      'Personal income tax rebate of 60%, capped at $200',
     ],
     comparisonNote:
-      'Tax resident below 55 with earned income relief and the 60% tax rebate capped at S$200. CPF contributions are not deducted.',
+      'Tax resident below 55 with earned income relief. No tax rebate applies for YA 2026. CPF contributions are not deducted.',
   },
 ];
 

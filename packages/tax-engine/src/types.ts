@@ -1,4 +1,10 @@
-export type AssessmentYear = 'FY2021-22' | 'FY2022-23' | 'FY2023-24' | 'FY2024-25' | 'FY2025-26';
+export type AssessmentYear =
+  | 'FY2021-22'
+  | 'FY2022-23'
+  | 'FY2023-24'
+  | 'FY2024-25'
+  | 'FY2025-26'
+  | 'FY2026-27';
 
 export type TaxCountry = 'india' | 'ireland' | 'netherlands' | 'uk' | 'us' | 'singapore';
 
@@ -334,11 +340,11 @@ export interface SingaporeReliefsInput {
   dependantParents?: number;
   /** Claim the $3,000 NSman (self) relief. */
   nsmanRelief?: boolean;
-  /** Course fees paid for approved courses, relieved up to $5,500. */
+  /** @deprecated Course fees relief lapsed from YA 2026; the amount is ignored. */
   courseFees?: number;
   /** Life insurance premiums, relieved only when CPF contributions are below $5,000. */
   lifeInsurancePremiums?: number;
-  /** Employed domestic worker levy, foreign maid levy relief. */
+  /** @deprecated Foreign domestic worker levy relief lapsed from YA 2025; the amount is ignored. */
   foreignMaidLevy?: number;
 }
 
@@ -564,7 +570,7 @@ export interface SingaporeTaxBreakdown {
   cpfAndSrsRelief: number;
   /** Family reliefs (spouse, children, parents). */
   familyRelief: number;
-  /** Other reliefs such as NSman, course fees, life insurance and the maid levy. */
+  /** Other reliefs such as NSman and life insurance relief. */
   otherRelief: number;
   /** Total personal reliefs claimed before the $80,000 cap. */
   totalReliefsBeforeCap: number;

@@ -74,9 +74,10 @@ describe('calculateIrelandTax', () => {
       pensionAgeBand: '30to39',
     });
 
-    // 12,012 @ 0.5% + 15,370 @ 2% + 22,618 @ 3%.
-    expect(result.ireland.universalSocialCharge).toBeCloseTo(1046, 2);
-    expect(result.ireland.prsi).toBeCloseTo(2050, 2);
+    // 12,012 @ 0.5% + 16,688 @ 2% + 21,300 @ 3% (2026 bands).
+    expect(result.ireland.universalSocialCharge).toBeCloseTo(1032.82, 2);
+    // 2026 PRSI: 4.2% for nine months and 4.35% from October, averaging 4.2375%.
+    expect(result.ireland.prsi).toBeCloseTo(2118.75, 2);
   });
 
   it('exempts low incomes from USC and PRSI', () => {
@@ -86,7 +87,7 @@ describe('calculateIrelandTax', () => {
     expect(result.totalTaxLiability).toBe(0);
   });
 
-  it('charges CGT at 33% on share sales after the annual exemption', () => {
+  it('charges CGT at the 31% standard rate on share sales after the annual exemption', () => {
     const result = calculateIrelandTax({
       country: 'ireland',
       annualIncome: 60000,
@@ -99,8 +100,9 @@ describe('calculateIrelandTax', () => {
 
     expect(result.ireland.capitalGain).toBe(11000);
     expect(result.ireland.taxableCapitalGain).toBe(9730);
-    expect(result.ireland.capitalGainsTax).toBeCloseTo(3210.9, 2);
-    expect(result.totalTaxLiability).toBeCloseTo(15006 + 3210.9, 2);
+    expect(result.ireland.capitalGainsTax).toBeCloseTo(3016.3, 2);
+    // Income tax 11,200 after credits + USC 1,332.82 + PRSI 2,542.50.
+    expect(result.totalTaxLiability).toBeCloseTo(15075.32 + 3016.3, 2);
   });
 
   it('floors taxable gain and CGT at zero for a loss-making disposal', () => {

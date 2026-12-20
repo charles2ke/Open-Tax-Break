@@ -5,12 +5,12 @@ describe('calculateInternationalTax', () => {
   it('calculates US federal income tax after the single standard deduction', () => {
     const result = calculateInternationalTax({ country: 'us', annualIncome: 100000 });
     expect(result.currency).toBe('USD');
-    expect(result.standardDeduction).toBe(15750);
-    expect(result.taxableIncome).toBe(84250);
-    // 11,925 @ 10% + 36,550 @ 12% + 35,775 @ 22%
-    expect(result.incomeTax).toBe(13449);
+    expect(result.standardDeduction).toBe(16100);
+    expect(result.taxableIncome).toBe(83900);
+    // 12,400 @ 10% + 38,000 @ 12% + 33,500 @ 22%
+    expect(result.incomeTax).toBe(13170);
     // Plus employee Social Security and Medicare tax of 7,650.00 on the wages.
-    expect(result.totalTaxLiability).toBe(21099);
+    expect(result.totalTaxLiability).toBe(20820);
     expect(result.stateTax).toBeUndefined();
   });
 
@@ -23,7 +23,7 @@ describe('calculateInternationalTax', () => {
     // California: 100,000 - 5,706 standard deduction = 94,294 taxable.
     expect(result.stateTaxableIncome).toBe(94294);
     expect(result.stateTax).toBeCloseTo(5311.7, 2);
-    expect(result.totalTaxLiability).toBeCloseTo(21099 + 5311.7, 2);
+    expect(result.totalTaxLiability).toBeCloseTo(20820 + 5311.7, 2);
     expect(result.effectiveTaxRate).toBeCloseTo(result.totalTaxLiability / 1000, 6);
   });
 
@@ -35,7 +35,7 @@ describe('calculateInternationalTax', () => {
     });
     expect(result.stateTax).toBe(0);
     // Only the federal income tax and the employee payroll taxes remain.
-    expect(result.totalTaxLiability).toBe(21099);
+    expect(result.totalTaxLiability).toBe(20820);
   });
 
   it('calculates non-US countries without a state field', () => {
@@ -51,14 +51,14 @@ describe('calculateInternationalTax', () => {
     expect(result.totalTaxLiability).toBeCloseTo(10480.4, 2);
   });
 
-  it('calculates Irish income tax using the 2025 bands and PAYE tax credits', () => {
+  it('calculates Irish income tax using the 2026 bands and PAYE tax credits', () => {
     const result = calculateInternationalTax({ country: 'ireland', annualIncome: 60000 });
     expect(result.currency).toBe('EUR');
     // 44,000 @ 20% + 16,000 @ 40% = 15,200, less 4,000 of personal + employee credits.
     expect(result.incomeTax).toBe(15200);
     expect(result.taxCredits).toBe(4000);
-    // Plus USC of 1,346.00 and employee PRSI of 2,460.00.
-    expect(result.totalTaxLiability).toBeCloseTo(15006, 2);
+    // Plus USC of 1,332.82 and employee PRSI of 2,542.50.
+    expect(result.totalTaxLiability).toBeCloseTo(15075.32, 2);
   });
 
   it('never lets Irish tax credits create a refund', () => {
@@ -77,13 +77,13 @@ describe('calculateInternationalTax', () => {
 
   it('applies the Dutch general and labour tax credits for a mid income', () => {
     const result = calculateInternationalTax({ country: 'netherlands', annualIncome: 45000 });
-    // Box 1: 38,441 x 35.82% + 6,559 x 37.48% = 13,769.56 + 2,458.32 = 16,227.88
-    expect(result.incomeTax).toBeCloseTo(16227.88, 2);
-    // General credit: 3,068 - 6.337% x (45,000 - 28,406) = 2,016.44
-    // Labour credit: 5,599 - 6.510% x (45,000 - 43,071) = 5,473.42
-    expect(result.taxCredits).toBeCloseTo(7489.86, 2);
-    expect(result.totalTaxLiability).toBeCloseTo(8738.02, 2);
-    expect(result.effectiveTaxRate).toBeCloseTo(19.42, 2);
+    // Box 1: 38,883 x 35.75% + 6,117 x 37.56% = 13,900.67 + 2,297.55 = 16,198.22
+    expect(result.incomeTax).toBeCloseTo(16198.22, 2);
+    // General credit: 3,115 - 6.398% x (45,000 - 29,736) = 2,138.41
+    // Labour credit: 5,300 + 1.950% x (45,000 - 25,845) = 5,673.52
+    expect(result.taxCredits).toBeCloseTo(7811.93, 2);
+    expect(result.totalTaxLiability).toBeCloseTo(8386.29, 2);
+    expect(result.effectiveTaxRate).toBeCloseTo(18.64, 2);
   });
 
   it('phases out the Dutch tax credits at high incomes', () => {

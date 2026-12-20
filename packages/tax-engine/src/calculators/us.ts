@@ -8,63 +8,63 @@ import {
 } from '../types';
 
 /**
- * 2025 federal ordinary income tax brackets by filing status (IRS Rev. Proc. 2024-40).
+ * 2026 federal ordinary income tax brackets by filing status (IRS Rev. Proc. 2025-32).
  */
 const FEDERAL_BRACKETS: Record<UsFilingStatus, SlabBracket[]> = {
   single: [
-    { from: 0, to: 11925, rate: 0.1 },
-    { from: 11925, to: 48475, rate: 0.12 },
-    { from: 48475, to: 103350, rate: 0.22 },
-    { from: 103350, to: 197300, rate: 0.24 },
-    { from: 197300, to: 250525, rate: 0.32 },
-    { from: 250525, to: 626350, rate: 0.35 },
-    { from: 626350, to: null, rate: 0.37 },
+    { from: 0, to: 12400, rate: 0.1 },
+    { from: 12400, to: 50400, rate: 0.12 },
+    { from: 50400, to: 105700, rate: 0.22 },
+    { from: 105700, to: 201775, rate: 0.24 },
+    { from: 201775, to: 256225, rate: 0.32 },
+    { from: 256225, to: 640600, rate: 0.35 },
+    { from: 640600, to: null, rate: 0.37 },
   ],
   marriedJoint: [
-    { from: 0, to: 23850, rate: 0.1 },
-    { from: 23850, to: 96950, rate: 0.12 },
-    { from: 96950, to: 206700, rate: 0.22 },
-    { from: 206700, to: 394600, rate: 0.24 },
-    { from: 394600, to: 501050, rate: 0.32 },
-    { from: 501050, to: 751600, rate: 0.35 },
-    { from: 751600, to: null, rate: 0.37 },
+    { from: 0, to: 24800, rate: 0.1 },
+    { from: 24800, to: 100800, rate: 0.12 },
+    { from: 100800, to: 211400, rate: 0.22 },
+    { from: 211400, to: 403550, rate: 0.24 },
+    { from: 403550, to: 512450, rate: 0.32 },
+    { from: 512450, to: 768700, rate: 0.35 },
+    { from: 768700, to: null, rate: 0.37 },
   ],
   marriedSeparate: [
-    { from: 0, to: 11925, rate: 0.1 },
-    { from: 11925, to: 48475, rate: 0.12 },
-    { from: 48475, to: 103350, rate: 0.22 },
-    { from: 103350, to: 197300, rate: 0.24 },
-    { from: 197300, to: 250525, rate: 0.32 },
-    { from: 250525, to: 375800, rate: 0.35 },
-    { from: 375800, to: null, rate: 0.37 },
+    { from: 0, to: 12400, rate: 0.1 },
+    { from: 12400, to: 50400, rate: 0.12 },
+    { from: 50400, to: 105700, rate: 0.22 },
+    { from: 105700, to: 201775, rate: 0.24 },
+    { from: 201775, to: 256225, rate: 0.32 },
+    { from: 256225, to: 384350, rate: 0.35 },
+    { from: 384350, to: null, rate: 0.37 },
   ],
   headOfHousehold: [
-    { from: 0, to: 17000, rate: 0.1 },
-    { from: 17000, to: 64850, rate: 0.12 },
-    { from: 64850, to: 103350, rate: 0.22 },
-    { from: 103350, to: 197300, rate: 0.24 },
-    { from: 197300, to: 250500, rate: 0.32 },
-    { from: 250500, to: 626350, rate: 0.35 },
-    { from: 626350, to: null, rate: 0.37 },
+    { from: 0, to: 17700, rate: 0.1 },
+    { from: 17700, to: 67450, rate: 0.12 },
+    { from: 67450, to: 105700, rate: 0.22 },
+    { from: 105700, to: 201750, rate: 0.24 },
+    { from: 201750, to: 256200, rate: 0.32 },
+    { from: 256200, to: 640600, rate: 0.35 },
+    { from: 640600, to: null, rate: 0.37 },
   ],
 };
 
 /**
- * 2025 standard deductions, as increased by the One Big Beautiful Bill Act.
+ * 2026 standard deductions (IRS Rev. Proc. 2025-32, reflecting the One Big Beautiful Bill Act).
  */
 const STANDARD_DEDUCTION: Record<UsFilingStatus, number> = {
-  single: 15750,
-  marriedJoint: 31500,
-  marriedSeparate: 15750,
-  headOfHousehold: 23625,
+  single: 16100,
+  marriedJoint: 32200,
+  marriedSeparate: 16100,
+  headOfHousehold: 24150,
 };
 
-/** 2025 taxable-income thresholds where the 15% and 20% long-term capital gains rates start. */
+/** 2026 taxable-income thresholds where the 15% and 20% long-term capital gains rates start. */
 const CAPITAL_GAINS_THRESHOLDS: Record<UsFilingStatus, { fifteen: number; twenty: number }> = {
-  single: { fifteen: 48350, twenty: 533400 },
-  marriedJoint: { fifteen: 96700, twenty: 600050 },
-  marriedSeparate: { fifteen: 48350, twenty: 300000 },
-  headOfHousehold: { fifteen: 64750, twenty: 566700 },
+  single: { fifteen: 49450, twenty: 545500 },
+  marriedJoint: { fifteen: 98900, twenty: 613700 },
+  marriedSeparate: { fifteen: 49450, twenty: 306850 },
+  headOfHousehold: { fifteen: 66200, twenty: 579600 },
 };
 
 /** Child tax credit and credit for other dependents, with the AGI phase-out. */
@@ -79,8 +79,8 @@ const CTC_PHASE_OUT_THRESHOLD: Record<UsFilingStatus, number> = {
 /** The credit falls by $50 for every $1,000, or part thereof, of income above the threshold. */
 const CTC_PHASE_OUT_PER_THOUSAND = 50;
 
-/** 2025 payroll taxes. */
-const SOCIAL_SECURITY_WAGE_BASE = 176100;
+/** 2026 payroll taxes (Social Security wage base per the SSA). */
+const SOCIAL_SECURITY_WAGE_BASE = 184500;
 const SOCIAL_SECURITY_RATE = 0.062;
 const MEDICARE_RATE = 0.0145;
 const ADDITIONAL_MEDICARE_RATE = 0.009;
@@ -166,7 +166,7 @@ export function usChildTaxCredit(
 
 /**
  * Estimates the US federal (and optionally state) tax liability of a resident individual for the
- * 2025 tax year, covering wages, self-employment, investment income, above-the-line adjustments,
+ * 2026 tax year, covering wages, self-employment, investment income, above-the-line adjustments,
  * the standard or itemised deduction, preferential capital gains rates, the child tax credit,
  * payroll taxes and the net investment income tax.
  */

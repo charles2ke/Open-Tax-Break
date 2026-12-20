@@ -9,9 +9,10 @@ describe('assessment year configs', () => {
     'FY2023-24',
     'FY2024-25',
     'FY2025-26',
+    'FY2026-27',
   ];
 
-  it('covers the current year plus the previous four financial years', () => {
+  it('covers FY 2021-22 through the current financial year', () => {
     expect(listAssessmentYears()).toEqual(years);
   });
 
@@ -41,6 +42,7 @@ describe('assessment year configs', () => {
     expect(getConfig('FY2023-24').new.standardDeduction).toBe(50000);
     expect(getConfig('FY2024-25').new.standardDeduction).toBe(75000);
     expect(getConfig('FY2025-26').new.standardDeduction).toBe(75000);
+    expect(getConfig('FY2026-27').new.standardDeduction).toBe(75000);
   });
 
   it('caps the top new regime surcharge rate at 25% from FY 2023-24', () => {
@@ -51,6 +53,7 @@ describe('assessment year configs', () => {
     expect(topRate('FY2023-24')).toBeCloseTo(0.25);
     expect(topRate('FY2024-25')).toBeCloseTo(0.25);
     expect(topRate('FY2025-26')).toBeCloseTo(0.25);
+    expect(topRate('FY2026-27')).toBeCloseTo(0.25);
   });
 
   it('uses the pre 23 July 2024 capital gains rates for the earlier years', () => {
@@ -62,7 +65,7 @@ describe('assessment year configs', () => {
         otherLTCGRate: 0.2,
       });
     }
-    for (const year of ['FY2024-25', 'FY2025-26'] as AssessmentYear[]) {
+    for (const year of ['FY2024-25', 'FY2025-26', 'FY2026-27'] as AssessmentYear[]) {
       expect(getConfig(year).capitalGains).toEqual({
         equitySTCGRate: 0.2,
         equityLTCGRate: 0.125,
@@ -70,6 +73,15 @@ describe('assessment year configs', () => {
         otherLTCGRate: 0.125,
       });
     }
+  });
+
+  it('carries the FY 2025-26 rates unchanged into FY 2026-27 (Budget 2026)', () => {
+    const current = getConfig('FY2026-27');
+    const previous = getConfig('FY2025-26');
+    expect({ ...current, assessmentYear: previous.assessmentYear, label: previous.label }).toEqual(
+      previous,
+    );
+    expect(getConfig('FY2026-27').label).toBe('FY 2026-27 (AY 2027-28)');
   });
 
   it('throws for an unsupported assessment year', () => {

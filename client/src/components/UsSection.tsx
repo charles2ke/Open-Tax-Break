@@ -47,10 +47,10 @@ export const initialUsFormState: UsFormState = {
 };
 
 const FILING_STATUS_OPTIONS: { value: UsFilingStatus; label: string }[] = [
-  { value: 'single', label: 'Single ($15,750 standard deduction)' },
-  { value: 'marriedJoint', label: 'Married filing jointly ($31,500)' },
-  { value: 'marriedSeparate', label: 'Married filing separately ($15,750)' },
-  { value: 'headOfHousehold', label: 'Head of household ($23,625)' },
+  { value: 'single', label: 'Single ($16,100 standard deduction)' },
+  { value: 'marriedJoint', label: 'Married filing jointly ($32,200)' },
+  { value: 'marriedSeparate', label: 'Married filing separately ($16,100)' },
+  { value: 'headOfHousehold', label: 'Head of household ($24,150)' },
 ];
 
 export function toUsTaxCalculationInput(form: UsFormState): UsTaxCalculationInput {
@@ -101,7 +101,7 @@ export function UsSection({ form, onChange, step }: Props) {
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-slate-900">1. Filing Status & State</h2>
           <p className="text-xs text-slate-500">
-            2025 federal rates. Your filing status sets the standard deduction, the tax brackets and
+            2026 federal rates. Your filing status sets the standard deduction, the tax brackets and
             the income thresholds for credits and surtaxes.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">

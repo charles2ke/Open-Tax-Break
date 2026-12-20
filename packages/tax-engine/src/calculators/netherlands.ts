@@ -2,45 +2,51 @@ import { calculateSlabTax } from './slabTax';
 import { InternationalTaxResult, NetherlandsTaxCalculationInput, SlabBracket } from '../types';
 
 /**
- * 2025 Box 1 (work and home) rates for taxpayers below the AOW (state pension) age. The first two
+ * 2026 Box 1 (work and home) rates for taxpayers below the AOW (state pension) age. The first two
  * brackets include national social-security contributions.
  */
 const BOX1_BRACKETS: SlabBracket[] = [
-  { from: 0, to: 38441, rate: 0.3582 },
-  { from: 38441, to: 76817, rate: 0.3748 },
-  { from: 76817, to: null, rate: 0.495 },
+  { from: 0, to: 38883, rate: 0.3575 },
+  { from: 38883, to: 78426, rate: 0.3756 },
+  { from: 78426, to: null, rate: 0.495 },
 ];
 
 /** Income above which Box 1 income is taxed at the top rate. */
-const TOP_BRACKET_THRESHOLD = 76817;
+const TOP_BRACKET_THRESHOLD = 78426;
 const TOP_RATE = 0.495;
 
 /**
  * Deductible items such as mortgage interest and personal deductions are only relieved at the
- * second-bracket rate of 37.48% in 2025 (tariefsaanpassing aftrekposten).
+ * second-bracket rate of 37.56% in 2026 (tariefsaanpassing aftrekposten).
  */
-const MAX_DEDUCTION_RELIEF_RATE = 0.3748;
+const MAX_DEDUCTION_RELIEF_RATE = 0.3756;
 
-/** The 30% ruling exempts 30% of employment income, capped by the WNT norm of EUR 246,000. */
+/**
+ * The 30% ruling exempts 30% of employment income, capped by the 2026 WNT norm of EUR 262,000.
+ * The rate falls to 27% from 2027.
+ */
 const THIRTY_PERCENT_RULING_RATE = 0.3;
-const THIRTY_PERCENT_RULING_INCOME_CAP = 246000;
+const THIRTY_PERCENT_RULING_INCOME_CAP = 262000;
 
-/** Eigenwoningforfait: 0.35% of the WOZ value up to EUR 1,330,000, 2.35% on the excess. */
+/** Eigenwoningforfait 2026: 0.35% of the WOZ value up to EUR 1,350,000, 2.35% on the excess. */
 const EWF_RATE = 0.0035;
-const EWF_HIGH_VALUE_THRESHOLD = 1330000;
+const EWF_HIGH_VALUE_THRESHOLD = 1350000;
 const EWF_HIGH_VALUE_RATE = 0.0235;
 
-/** 2025 Box 2 (substantial interest) brackets. */
+/** 2026 Box 2 (substantial interest) brackets. */
 const BOX2_BRACKETS: SlabBracket[] = [
-  { from: 0, to: 67804, rate: 0.245 },
-  { from: 67804, to: null, rate: 0.31 },
+  { from: 0, to: 68843, rate: 0.245 },
+  { from: 68843, to: null, rate: 0.31 },
 ];
 
-/** 2025 Box 3 deemed return percentages, tax-free allowance, debt threshold and flat rate. */
-const BOX3_SAVINGS_RETURN = 0.0144;
-const BOX3_INVESTMENT_RETURN = 0.0588;
-const BOX3_DEBT_RETURN = 0.0262;
-const BOX3_TAX_FREE_ALLOWANCE = 57684;
+/**
+ * 2026 Box 3 deemed return percentages, tax-free allowance, debt threshold and flat rate. The
+ * savings and debt percentages are provisional until the Belastingdienst sets the final figures.
+ */
+const BOX3_SAVINGS_RETURN = 0.0128;
+const BOX3_INVESTMENT_RETURN = 0.06;
+const BOX3_DEBT_RETURN = 0.027;
+const BOX3_TAX_FREE_ALLOWANCE = 59357;
 const BOX3_DEBT_THRESHOLD = 3800;
 const BOX3_RATE = 0.36;
 
@@ -53,26 +59,26 @@ function positive(value: number | undefined): number {
 }
 
 /**
- * Dutch general tax credit (algemene heffingskorting) for taxpayers below the AOW age, 2025
- * amounts: EUR 3,068 up to EUR 28,406 of income, then tapered at 6.337% and fully phased out from
- * EUR 76,817.
+ * Dutch general tax credit (algemene heffingskorting) for taxpayers below the AOW age, 2026
+ * amounts: EUR 3,115 up to EUR 29,736 of income, then tapered at 6.398% and fully phased out from
+ * EUR 78,426.
  */
 export function dutchGeneralTaxCredit(income: number): number {
-  if (income <= 28406) return 3068;
-  if (income >= 76817) return 0;
-  return Math.max(0, 3068 - 0.06337 * (income - 28406));
+  if (income <= 29736) return 3115;
+  if (income >= 78426) return 0;
+  return Math.max(0, 3115 - 0.06398 * (income - 29736));
 }
 
 /**
- * Dutch labour tax credit (arbeidskorting) for taxpayers below the AOW age, 2025 amounts, computed
+ * Dutch labour tax credit (arbeidskorting) for taxpayers below the AOW age, 2026 amounts, computed
  * on employment income (arbeidsinkomen).
  */
 export function dutchLabourTaxCredit(income: number): number {
-  if (income <= 12169) return 0.08053 * income;
-  if (income <= 26288) return 980 + 0.3003 * (income - 12169);
-  if (income <= 43071) return 5220 + 0.02258 * (income - 26288);
-  if (income >= 129078) return 0;
-  return Math.max(0, 5599 - 0.0651 * (income - 43071));
+  if (income <= 11965) return 0.08324 * income;
+  if (income <= 25845) return 996 + 0.31009 * (income - 11965);
+  if (income <= 45592) return 5300 + 0.0195 * (income - 25845);
+  if (income >= 132920) return 0;
+  return Math.max(0, 5685 - 0.0651 * (income - 45592));
 }
 
 /** Employment income exempted by the 30% ruling, capped by the WNT norm. */
@@ -117,7 +123,7 @@ export function dutchBox3Tax(
 }
 
 /**
- * Estimates the Dutch tax liability of a resident individual below the AOW age for 2025, covering
+ * Estimates the Dutch tax liability of a resident individual below the AOW age for 2026, covering
  * Box 1 employment and other income (including the 30% ruling, pension contributions and the
  * owner-occupied home), Box 2 substantial-interest income, Box 3 savings and investments, and the
  * general and labour tax credits.
@@ -152,7 +158,7 @@ export function calculateNetherlandsTax(
 
   const bracketTax = calculateSlabTax(box1Income, BOX1_BRACKETS);
   // The part of the capped deductions that would otherwise be relieved at the top rate is only
-  // relieved at 37.48%, so the difference is added back to the tax due.
+  // relieved at 37.56%, so the difference is added back to the tax due.
   const deductionsRelievedAtTopRate = Math.max(
     0,
     Math.min(

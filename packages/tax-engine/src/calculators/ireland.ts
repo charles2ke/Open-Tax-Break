@@ -7,7 +7,7 @@ import {
   SlabBracket,
 } from '../types';
 
-/** 2025 standard rate cut-off points by personal circumstances. */
+/** 2026 standard rate cut-off points by personal circumstances. */
 const STANDARD_RATE_CUT_OFF: Record<IrelandFilingStatus, number> = {
   single: 44000,
   singleParent: 48000,
@@ -17,11 +17,11 @@ const STANDARD_RATE_CUT_OFF: Record<IrelandFilingStatus, number> = {
 
 /**
  * Maximum extension of the jointly assessed cut-off point by the lower earner's income
- * (EUR 53,000 + up to EUR 35,000 = EUR 88,000 in 2025).
+ * (EUR 53,000 + up to EUR 35,000 = EUR 88,000 in 2026).
  */
 const MARRIED_CUT_OFF_EXTENSION_CAP = 35000;
 
-/** 2025 personal tax credits by personal circumstances (single person child carer credit included). */
+/** 2026 personal tax credits by personal circumstances (single person child carer credit included). */
 const PERSONAL_TAX_CREDIT: Record<IrelandFilingStatus, number> = {
   single: 2000,
   singleParent: 3900,
@@ -29,7 +29,7 @@ const PERSONAL_TAX_CREDIT: Record<IrelandFilingStatus, number> = {
   marriedTwoIncomes: 4000,
 };
 
-/** 2025 employee (PAYE) tax credit, available per employed spouse. */
+/** 2026 employee (PAYE) tax credit, available per employed spouse. */
 const EMPLOYEE_TAX_CREDIT = 2000;
 
 /** Age-related percentage limits on pension contribution relief. */
@@ -45,25 +45,31 @@ const PENSION_RELIEF_LIMIT: Record<IrelandPensionAgeBand, number> = {
 /** Earnings cap for pension contribution relief. */
 const PENSION_EARNINGS_CAP = 115000;
 
-/** 2025 USC bands. USC is charged on gross income without relief for pension contributions. */
+/** 2026 USC bands (the 2% band was extended to EUR 28,700 by Budget 2026). USC is charged on gross income without relief for pension contributions. */
 const USC_BANDS: SlabBracket[] = [
   { from: 0, to: 12012, rate: 0.005 },
-  { from: 12012, to: 27382, rate: 0.02 },
-  { from: 27382, to: 70044, rate: 0.03 },
+  { from: 12012, to: 28700, rate: 0.02 },
+  { from: 28700, to: 70044, rate: 0.03 },
   { from: 70044, to: null, rate: 0.08 },
 ];
 
 /** Total income at or below this amount is exempt from USC. */
 const USC_EXEMPTION_THRESHOLD = 13000;
 
-/** Class A employee PRSI rate applying for 2025. */
-const PRSI_RATE = 0.041;
+/**
+ * Class A employee PRSI for 2026: 4.2% from January to September and 4.35% from 1 October 2026.
+ * The annual estimate weights the two rates by the months they apply (9 x 4.2% + 3 x 4.35%) / 12.
+ */
+const PRSI_RATE = (9 * 0.042 + 3 * 0.0435) / 12;
 
 /** Weekly earnings at or below this amount are exempt from employee PRSI (EUR 352 per week). */
 const PRSI_ANNUAL_EXEMPTION = 352 * 52;
 
-/** Capital gains tax rate and annual personal exemption. */
-const CGT_RATE = 0.33;
+/**
+ * Standard capital gains tax rate for disposals on or after 7 October 2026 (reduced from 33% by
+ * Budget 2027), and the annual personal exemption.
+ */
+const CGT_RATE = 0.31;
 const CGT_ANNUAL_EXEMPTION = 1270;
 
 /** Relief rate for qualifying non-routine medical expenses. */
@@ -119,7 +125,7 @@ export function irelandPrsi(grossIncome: number): number {
 }
 
 /**
- * Estimates the Irish tax liability of a PAYE employee for 2025, including salary, bonus, benefits
+ * Estimates the Irish tax liability of a PAYE employee for 2026, including salary, bonus, benefits
  * in kind, share awards vesting, other income, pension relief, USC, PRSI and capital gains tax on
  * shares sold.
  */

@@ -18,9 +18,7 @@ export interface SingaporeFormState {
   qualifyingChildren: number;
   dependantParents: number;
   nsmanRelief: boolean;
-  courseFees: number;
   lifeInsurancePremiums: number;
-  foreignMaidLevy: number;
 }
 
 export const initialSingaporeFormState: SingaporeFormState = {
@@ -40,9 +38,7 @@ export const initialSingaporeFormState: SingaporeFormState = {
   qualifyingChildren: 0,
   dependantParents: 0,
   nsmanRelief: false,
-  courseFees: 0,
   lifeInsurancePremiums: 0,
-  foreignMaidLevy: 0,
 };
 
 const AGE_BAND_OPTIONS: { value: SingaporeAgeBand; label: string }[] = [
@@ -73,9 +69,7 @@ export function toSingaporeTaxCalculationInput(
       qualifyingChildren: form.qualifyingChildren,
       dependantParents: form.dependantParents,
       nsmanRelief: form.nsmanRelief,
-      courseFees: form.courseFees,
       lifeInsurancePremiums: form.lifeInsurancePremiums,
-      foreignMaidLevy: form.foreignMaidLevy,
     },
   };
 }
@@ -104,7 +98,7 @@ export function SingaporeSection({ form, onChange, step }: Props) {
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-slate-900">1. Employment Income</h2>
           <p className="text-xs text-slate-500">
-            Year of Assessment 2025 resident rates. Enter the income you earned in the calendar year
+            Year of Assessment 2026 resident rates. Enter the income you earned in the calendar year
             being assessed.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -286,20 +280,6 @@ export function SingaporeSection({ form, onChange, step }: Props) {
               value={form.dependantParents}
               onChange={(v) => update({ dependantParents: v })}
               helpText="Parents, grandparents or in-laws you support and who live with you, at $9,000 each."
-            />
-            <NumberField
-              label="Course fees paid (S$)"
-              example="S$5,500"
-              value={form.courseFees}
-              onChange={(v) => update({ courseFees: v })}
-              helpText="Fees for approved courses related to your trade or profession, relieved up to $5,500."
-            />
-            <NumberField
-              label="Foreign domestic worker levy (S$)"
-              example="S$1,440"
-              value={form.foreignMaidLevy}
-              onChange={(v) => update({ foreignMaidLevy: v })}
-              helpText="Levy paid in the year, claimable by married, divorced or widowed women."
             />
           </div>
         </section>

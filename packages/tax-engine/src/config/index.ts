@@ -4,6 +4,7 @@ import { fy2022_23 } from './fy2022-23';
 import { fy2023_24 } from './fy2023-24';
 import { fy2024_25 } from './fy2024-25';
 import { fy2025_26 } from './fy2025-26';
+import { fy2026_27 } from './fy2026-27';
 
 export const assessmentYearConfigs: Record<AssessmentYear, AssessmentYearConfig> = {
   'FY2021-22': fy2021_22,
@@ -11,6 +12,7 @@ export const assessmentYearConfigs: Record<AssessmentYear, AssessmentYearConfig>
   'FY2023-24': fy2023_24,
   'FY2024-25': fy2024_25,
   'FY2025-26': fy2025_26,
+  'FY2026-27': fy2026_27,
 };
 
 export function getConfig(assessmentYear: AssessmentYear): AssessmentYearConfig {

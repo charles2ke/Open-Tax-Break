@@ -102,8 +102,8 @@ describe('calculateUkTax', () => {
       dividendIncome: 10000,
     });
     expect(result.uk.dividendAllowance).toBe(500);
-    // 9,500 of dividends within the basic rate band at 8.75%.
-    expect(result.uk.dividendTax).toBeCloseTo(831.25, 2);
+    // 9,500 of dividends within the basic rate band at the 2026/27 ordinary rate of 10.75%.
+    expect(result.uk.dividendTax).toBeCloseTo(1021.25, 2);
   });
 
   it('deducts student loan repayments above the plan threshold', () => {
@@ -112,10 +112,10 @@ describe('calculateUkTax', () => {
       annualIncome: 40000,
       studentLoanPlan: 'plan2',
     });
-    // (40,000 - 28,470) @ 9%
-    expect(result.uk.studentLoanRepayment).toBe(1038);
+    // (40,000 - 29,385) @ 9%
+    expect(result.uk.studentLoanRepayment).toBe(955);
     expect(result.totalTaxLiability).toBeCloseTo(
-      result.incomeTax + result.uk.nationalInsurance + 1038,
+      result.incomeTax + result.uk.nationalInsurance + 955,
       2,
     );
   });
@@ -132,7 +132,7 @@ describe('calculateUkTax', () => {
       taxableBenefits: 5000,
       studentLoanPlan: 'plan2',
     });
-    expect(withoutBenefits.uk.studentLoanRepayment).toBe(1038);
+    expect(withoutBenefits.uk.studentLoanRepayment).toBe(955);
     expect(withBenefits.uk.studentLoanRepayment).toBe(withoutBenefits.uk.studentLoanRepayment);
   });
 
