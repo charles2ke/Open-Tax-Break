@@ -102,7 +102,7 @@ export function IrelandSection({ form, onChange, step }: Props) {
           <h2 className="text-lg font-semibold text-slate-900">1. Personal Circumstances</h2>
           <p className="text-xs text-slate-500">
             Your status sets the standard rate cut-off point (the amount taxed at 20%) and your
-            personal tax credits for 2025.
+            personal tax credits for 2026.
           </p>
           <label className="block">
             <span className="text-sm font-medium text-slate-700">Personal status</span>
@@ -178,7 +178,7 @@ export function IrelandSection({ form, onChange, step }: Props) {
           <h2 className="text-lg font-semibold text-slate-900">3. Share Awards & Disposals</h2>
           <p className="text-xs text-slate-500">
             RSUs are taxed as pay on vesting; selling the shares later is a separate capital gains
-            event at 33%.
+            event, estimated at the 31% rate for disposals from 7 October 2026 (33% before then).
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberField

@@ -10,7 +10,7 @@ interface Props {
 const ASSESSMENT_YEARS: AssessmentYear[] = [...listAssessmentYears()].reverse();
 
 export function AdminConfigPage({ onBack }: Props) {
-  const [assessmentYear, setAssessmentYear] = useState<AssessmentYear>('FY2025-26');
+  const [assessmentYear, setAssessmentYear] = useState<AssessmentYear>('FY2026-27');
   const [configText, setConfigText] = useState('');
   const [hasOverride, setHasOverride] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);

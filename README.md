@@ -1,7 +1,7 @@
 # Tax Break
 
 **Tax Break** is an online individual income tax estimation portal. It supports detailed Indian
-Old vs New Regime calculations for the last five financial years (FY 2021-22 to FY 2025-26), plus
+Old vs New Regime calculations for financial years FY 2021-22 to FY 2026-27, plus
 resident individual income-tax
 estimates for Ireland, the Netherlands, the UK, the US, and Singapore. A country comparison shows
 how much of the same salary you would keep in each of the six countries.
@@ -73,8 +73,8 @@ available on the demo.
 - Uploading the Form 26AS text/CSV export (India) to pre-fill salary, interest, dividend and other
   income together with the TDS and challan payments already made. The file is parsed in the
   browser and never leaves your device.
-- Assessment Year selection covering the current and previous four financial years (FY 2021-22 to
-  FY 2025-26), with slab rates, standard deduction, Section 87A rebate, surcharge and capital gains
+- Assessment Year selection covering the current and previous five financial years (FY 2021-22 to
+  FY 2026-27), with slab rates, standard deduction, Section 87A rebate, surcharge and capital gains
   rates for each year encoded as versioned config objects so future years can be added easily.
 - Old Regime and New Regime slabs for individuals below 60, senior citizens (60-80), and super
   senior citizens (80+).
@@ -85,45 +85,46 @@ available on the demo.
 - Section 87A rebate (including marginal relief above the New Regime rebate limit from
   FY 2023-24), surcharge with marginal relief, and 4% health & education cess.
 - Side-by-side Old vs New regime comparison with a recommendation and savings amount.
-- A detailed 2025 Ireland PAYE estimate covering basic salary, bonus, benefits in kind, other
+- A detailed 2026 Ireland PAYE estimate covering basic salary, bonus, benefits in kind, other
   (non-PAYE) income, share awards (RSUs) vesting, shares sold, pension/PRSA/AVC contributions with
   the age-related and EUR 115,000 earnings caps, personal circumstances (single, single person
   child carer, jointly assessed one or two incomes) with the matching standard rate cut-off point
   and personal/employee tax credits, medical expenses relief, the rent tax credit, Universal Social
-  Charge, Class A employee PRSI, and capital gains tax at 33% after the EUR 1,270 annual exemption
+  Charge, Class A employee PRSI (4.2375% blended for 2026), and capital gains tax at 31% (the rate
+  for disposals from 7 October 2026) after the EUR 1,270 annual exemption
   and losses forward. The PRSI tapered credit for low weekly earnings and reduced USC rates for
   medical card holders are not applied.
-- A detailed 2025 Netherlands estimate for a resident below the AOW age covering Box 1 salary,
+- A detailed 2026 Netherlands estimate for a resident below the AOW age covering Box 1 salary,
   holiday allowance (vakantiegeld), bonus and taxable benefits, the 30% ruling (30% of employment
-  income up to the EUR 246,000 norm), deductible pension contributions, the owner-occupied home
-  (eigenwoningforfait plus mortgage interest, with relief on deductions capped at 37.48%), other
+  income up to the EUR 262,000 norm), deductible pension contributions, the owner-occupied home
+  (eigenwoningforfait plus mortgage interest, with relief on deductions capped at 37.56%), other
   personal deductions, Box 2 substantial-interest income at 24.5%/31%, Box 3 savings and
-  investments (deemed returns of 1.44%/5.88%, debts above the EUR 3,800 threshold, the EUR 57,684
+  investments (provisional deemed returns of 1.28%/6.00%, debts above the EUR 3,800 threshold, the EUR 59,357
   tax-free allowance doubled for fiscal partners, taxed at 36%), and the general tax credit
   (algemene heffingskorting) and labour tax credit (arbeidskorting). The Netherlands levies no
   provincial or municipal income tax; income-dependent healthcare contributions and allowances
   (toeslagen) are not included.
-- A detailed 2025/26 UK estimate for a resident of England, Wales or Northern Ireland covering
+- A detailed 2026/27 UK estimate for a resident of England, Wales or Northern Ireland covering
   salary, bonus and P11D benefits, self-employment and rental profit, savings interest and
   dividends stacked in the statutory order with the starting rate for savings, the personal
   savings allowance and the GBP 500 dividend allowance, the personal allowance taper above
   GBP 100,000, pension and Gift Aid relief that widen the rate bands, Class 1 employee National
   Insurance, and student loan (Plan 1/2/4/5) and postgraduate loan repayments. Scottish rates,
   Class 2/4 National Insurance and the marriage allowance are not applied.
-- A detailed 2025 US estimate covering all four filing statuses, wages, bonus, self-employment
+- A detailed 2026 US federal estimate covering all four filing statuses, wages, bonus, self-employment
   profit and other income, interest, ordinary and qualified dividends and short/long-term capital
   gains, above-the-line adjustments (traditional 401(k)/IRA, HSA, student loan interest, half of
   self-employment tax), the standard or itemised deduction, preferential 0%/15%/20% rates on
   qualified dividends and long-term gains, the child tax credit and credit for other dependents,
   Social Security/Medicare and self-employment taxes, the 0.9% additional Medicare tax, and the
   3.8% net investment income tax. State income tax is added for the selected state of residence
-  (all 50 states plus DC) using single-filer brackets; local/city/county income taxes are excluded.
-- A detailed Singapore estimate for Year of Assessment 2025 covering salary, bonus, director's
+  (all 50 states plus DC) using 2025 single-filer brackets; local/city/county income taxes are excluded.
+- A detailed Singapore estimate for Year of Assessment 2026 covering salary, bonus, director's
   fees, taxable benefits, rental and other income, employment expenses, the 250% deduction for
   approved donations, earned income relief by age band, CPF, CPF cash top-up and SRS reliefs,
-  spouse, child and parent reliefs, NSman, course fees, life insurance and foreign maid levy
-  reliefs subject to the SGD 80,000 personal relief cap, and the 60% personal income tax rebate
-  capped at SGD 200.
+  spouse, child and parent reliefs, NSman and life insurance reliefs subject to the SGD 80,000
+  personal relief cap. Course fees relief and foreign maid levy relief have lapsed and no personal
+  income tax rebate applies for YA 2026.
 - A country comparison that runs one gross salary, entered in INR, EUR, GBP, USD or SGD, through
   all six calculators and ranks the countries by take-home pay. It shows each country's tax,
   effective rate and take-home pay in the chosen currency, the gross salary and tax in the local
@@ -212,7 +213,7 @@ server creates a local SQLite database (see `DB_PATH`) with the required tables.
   ranked by take-home pay. Amounts are converted with the `FX_RATES_PROVIDER` rates, and India uses
   the effective configuration (including any admin override) for the latest assessment year.
 - `GET /api/config/:assessmentYear` — returns the effective slab/deduction configuration for a
-  given assessment year (e.g. `FY2021-22` … `FY2025-26`), including any admin override.
+  given assessment year (e.g. `FY2021-22` … `FY2026-27`), including any admin override.
 - `POST /api/advance-tax` — computes the quarterly advance tax installment schedule and an
   estimated 234B/234C interest for underpayment.
 - `POST /api/itr-recommendation` — returns a recommended ITR form (ITR-1 to ITR-4) with a

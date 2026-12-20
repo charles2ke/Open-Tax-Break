@@ -26,16 +26,17 @@ describe('singaporeLifeInsuranceRelief', () => {
 });
 
 describe('calculateSingaporeTax', () => {
-  it('applies the earned income relief and the tax rebate to a simple salary', () => {
+  it('applies the earned income relief to a simple salary with no YA 2026 tax rebate', () => {
     const result = calculateSingaporeTax({ country: 'singapore', annualIncome: 100000 });
     expect(result.currency).toBe('SGD');
     expect(result.singapore.earnedIncomeRelief).toBe(1000);
     expect(result.taxableIncome).toBe(99000);
     // 3,350 on the first 80,000 plus 19,000 @ 11.5%
     expect(result.incomeTax).toBeCloseTo(5535, 2);
-    // 60% rebate capped at 200.
-    expect(result.taxCredits).toBe(200);
-    expect(result.totalTaxLiability).toBeCloseTo(5335, 2);
+    // The YA 2025 rebate was not renewed for YA 2026.
+    expect(result.taxCredits).toBe(0);
+    expect(result.singapore.taxRebate).toBe(0);
+    expect(result.totalTaxLiability).toBeCloseTo(5535, 2);
   });
 
   it('includes bonus, director fees, benefits and other income', () => {
@@ -82,10 +83,20 @@ describe('calculateSingaporeTax', () => {
     expect(result.singapore.cpfAndSrsRelief).toBe(43700);
     // 2,000 spouse + 2 x 4,000 children + 9,000 parent
     expect(result.singapore.familyRelief).toBe(19000);
-    // 3,000 NSman + course fees capped at 5,500
-    expect(result.singapore.otherRelief).toBe(8500);
-    expect(result.singapore.totalReliefsBeforeCap).toBe(72200);
-    expect(result.taxableIncome).toBe(47800);
+    // 3,000 NSman; course fees relief lapsed from YA 2026.
+    expect(result.singapore.otherRelief).toBe(3000);
+    expect(result.singapore.totalReliefsBeforeCap).toBe(66700);
+    expect(result.taxableIncome).toBe(53300);
+  });
+
+  it('ignores the lapsed course fees and foreign domestic worker levy reliefs', () => {
+    const result = calculateSingaporeTax({
+      country: 'singapore',
+      annualIncome: 100000,
+      reliefs: { courseFees: 5500, foreignMaidLevy: 1440 },
+    });
+    expect(result.singapore.otherRelief).toBe(0);
+    expect(result.taxableIncome).toBe(99000);
   });
 
   it('caps total personal reliefs at $80,000', () => {

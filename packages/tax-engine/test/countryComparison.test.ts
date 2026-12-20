@@ -14,10 +14,10 @@ describe('compareCountryTaxes', () => {
     }).entries;
     expect(us.exchangeRate).toBe(1);
     expect(us.localGrossIncome).toBe(100000);
-    // Federal income tax of 13,449 plus Social Security and Medicare tax of 7,650.
-    expect(us.totalTax).toBe(21099);
-    expect(us.netIncome).toBe(78901);
-    expect(us.effectiveTaxRate).toBeCloseTo(21.099, 6);
+    // Federal income tax of 13,170 plus Social Security and Medicare tax of 7,650.
+    expect(us.totalTax).toBe(20820);
+    expect(us.netIncome).toBe(79180);
+    expect(us.effectiveTaxRate).toBeCloseTo(20.82, 6);
     expect(us.state).toBeUndefined();
   });
 
@@ -45,8 +45,8 @@ describe('compareCountryTaxes', () => {
     const ireland = result.entries.find((entry) => entry.country === 'ireland')!;
     expect(ireland.exchangeRate).toBe(0.5);
     expect(ireland.localGrossIncome).toBe(60000);
-    expect(ireland.localTotalTax).toBe(15006);
-    expect(ireland.totalTax).toBe(30012);
+    expect(ireland.localTotalTax).toBe(15075.32);
+    expect(ireland.totalTax).toBe(30150.64);
   });
 
   it('compares every supported country by default, from the highest take-home pay', () => {
@@ -71,7 +71,7 @@ describe('compareCountryTaxes', () => {
       countries: ['india' as const],
     };
     const [latest] = compareCountryTaxes(input).entries;
-    expect(latest.taxYear).toBe('FY 2025-26 (AY 2026-27)');
+    expect(latest.taxYear).toBe('FY 2026-27 (AY 2027-28)');
     expect(latest.regime).toBe('new');
     // 20,000 + 40,000 + 33,750 on 14,25,000 after the standard deduction, plus 4% cess.
     expect(latest.totalTax).toBe(97500);
@@ -90,7 +90,7 @@ describe('compareCountryTaxes', () => {
       usState: 'CA',
     }).entries;
     expect(us.state).toBe('CA');
-    expect(us.totalTax).toBe(26410.7);
+    expect(us.totalTax).toBe(26131.7);
   });
 
   it('only needs exchange rates for the requested countries', () => {

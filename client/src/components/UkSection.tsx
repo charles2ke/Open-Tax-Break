@@ -29,9 +29,9 @@ export const initialUkFormState: UkFormState = {
 
 const STUDENT_LOAN_OPTIONS: { value: UkStudentLoanPlan; label: string }[] = [
   { value: 'none', label: 'No student loan' },
-  { value: 'plan1', label: 'Plan 1 (£26,065, 9%)' },
-  { value: 'plan2', label: 'Plan 2 (£28,470, 9%)' },
-  { value: 'plan4', label: 'Plan 4 - Scotland (£32,745, 9%)' },
+  { value: 'plan1', label: 'Plan 1 (£26,900, 9%)' },
+  { value: 'plan2', label: 'Plan 2 (£29,385, 9%)' },
+  { value: 'plan4', label: 'Plan 4 - Scotland (£33,795, 9%)' },
   { value: 'plan5', label: 'Plan 5 (£25,000, 9%)' },
   { value: 'postgraduate', label: 'Postgraduate loan (£21,000, 6%)' },
 ];
@@ -71,7 +71,7 @@ export function UkSection({ form, onChange, step }: Props) {
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-slate-900">1. Employment Income</h2>
           <p className="text-xs text-slate-500">
-            2025/26 rates for a resident of England, Wales or Northern Ireland. Scottish income tax
+            2026/27 rates for a resident of England, Wales or Northern Ireland. Scottish income tax
             rates are not applied.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -134,7 +134,7 @@ export function UkSection({ form, onChange, step }: Props) {
               example="£3,000"
               value={form.dividendIncome}
               onChange={(v) => update({ dividendIncome: v })}
-              helpText="Dividends from shares and funds held outside an ISA. The first £500 is tax free; the rest is taxed at 8.75%, 33.75% or 39.35%."
+              helpText="Dividends from shares and funds held outside an ISA. The first £500 is tax free; the rest is taxed at 10.75%, 35.75% or 39.35%."
             />
           </div>
         </section>

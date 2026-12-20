@@ -9,7 +9,7 @@ import {
 describe('usFicaTax', () => {
   it('charges Social Security up to the wage base and Medicare on all wages', () => {
     expect(usFicaTax(100000)).toBeCloseTo(7650, 2);
-    expect(usFicaTax(200000)).toBeCloseTo(176100 * 0.062 + 200000 * 0.0145, 2);
+    expect(usFicaTax(200000)).toBeCloseTo(184500 * 0.062 + 200000 * 0.0145, 2);
   });
 });
 
@@ -19,12 +19,12 @@ describe('usCapitalGainsTax', () => {
   });
 
   it('charges 15% on gains above the 0% band', () => {
-    // Ordinary taxable income of 40,000 leaves 8,350 of the 0% band.
-    expect(usCapitalGainsTax(20000, 40000, 'single')).toBeCloseTo(11650 * 0.15, 2);
+    // Ordinary taxable income of 40,000 leaves 9,450 of the 0% band.
+    expect(usCapitalGainsTax(20000, 40000, 'single')).toBeCloseTo(10550 * 0.15, 2);
   });
 
   it('charges 20% on gains above the upper threshold', () => {
-    expect(usCapitalGainsTax(100000, 500000, 'single')).toBeCloseTo(33400 * 0.15 + 66600 * 0.2, 2);
+    expect(usCapitalGainsTax(100000, 500000, 'single')).toBeCloseTo(45500 * 0.15 + 54500 * 0.2, 2);
   });
 });
 
@@ -46,10 +46,10 @@ describe('calculateUsTax', () => {
       annualIncome: 150000,
       filingStatus: 'marriedJoint',
     });
-    expect(result.us.standardDeduction).toBe(31500);
-    expect(result.taxableIncome).toBe(118500);
-    // 23,850 @ 10% + 73,100 @ 12% + 21,550 @ 22%
-    expect(result.incomeTax).toBeCloseTo(15898, 2);
+    expect(result.us.standardDeduction).toBe(32200);
+    expect(result.taxableIncome).toBe(117800);
+    // 24,800 @ 10% + 76,000 @ 12% + 17,000 @ 22%
+    expect(result.incomeTax).toBeCloseTo(15340, 2);
   });
 
   it('deducts pre-tax retirement, HSA and student loan interest above the line', () => {
@@ -63,7 +63,7 @@ describe('calculateUsTax', () => {
     // Student loan interest is capped at 2,500.
     expect(result.us.adjustments).toBe(21800);
     expect(result.us.adjustedGrossIncome).toBe(98200);
-    expect(result.taxableIncome).toBe(82450);
+    expect(result.taxableIncome).toBe(82100);
   });
 
   it('uses itemised deductions when they beat the standard deduction', () => {
@@ -84,7 +84,7 @@ describe('calculateUsTax', () => {
       longTermCapitalGains: 15000,
     });
     expect(result.us.preferentialIncome).toBe(20000);
-    expect(result.us.ordinaryTaxableIncome).toBe(64250);
+    expect(result.us.ordinaryTaxableIncome).toBe(63900);
     expect(result.us.capitalGainsTax).toBeCloseTo(20000 * 0.15, 2);
   });
 

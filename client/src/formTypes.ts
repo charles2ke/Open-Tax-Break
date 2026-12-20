@@ -45,7 +45,7 @@ export interface FormState {
 }
 
 export const initialFormState: FormState = {
-  assessmentYear: 'FY2025-26',
+  assessmentYear: 'FY2026-27',
   ageCategory: 'below60',
   salary: {
     basic: 0,

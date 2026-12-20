@@ -6,7 +6,7 @@ import {
   SlabBracket,
 } from '../types';
 
-/** Resident individual rates for Year of Assessment 2025 (income earned in the 2024 calendar year). */
+/** Resident individual rates for Year of Assessment 2026 (income earned in the 2025 calendar year). */
 const RESIDENT_SLABS: SlabBracket[] = [
   { from: 0, to: 20000, rate: 0 },
   { from: 20000, to: 30000, rate: 0.02 },
@@ -33,12 +33,14 @@ const EARNED_INCOME_RELIEF: Record<SingaporeAgeBand, number> = {
 /** Approved donations attract a 250% tax deduction. */
 const DONATION_DEDUCTION_RATE = 2.5;
 
-/** Fixed relief amounts. */
+/**
+ * Fixed relief amounts. Course fees relief lapsed from YA 2026 and foreign domestic worker levy
+ * relief lapsed from YA 2025, so neither is granted.
+ */
 const SPOUSE_RELIEF = 2000;
 const QUALIFYING_CHILD_RELIEF = 4000;
 const PARENT_RELIEF = 9000;
 const NSMAN_RELIEF = 3000;
-const COURSE_FEES_RELIEF_CAP = 5500;
 const SRS_RELIEF_CAP = 15300;
 const CPF_CASH_TOP_UP_CAP = 16000;
 
@@ -49,9 +51,12 @@ const LIFE_INSURANCE_RELIEF_CAP = 5000;
 /** Total personal reliefs are capped at $80,000 per year of assessment. */
 const PERSONAL_RELIEF_CAP = 80000;
 
-/** YA 2025 personal income tax rebate: 60% of tax payable, capped at $200. */
-const TAX_REBATE_RATE = 0.6;
-const TAX_REBATE_CAP = 200;
+/**
+ * Personal income tax rebate. The 60% rebate capped at $200 applied to YA 2025 only; Budget 2026
+ * did not grant a rebate for YA 2026.
+ */
+const TAX_REBATE_RATE = 0;
+const TAX_REBATE_CAP = 0;
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -80,10 +85,10 @@ export function singaporeLifeInsuranceRelief(premiums: number, cpfContributions:
 }
 
 /**
- * Estimates the Singapore income tax of a tax resident for Year of Assessment 2025, covering
+ * Estimates the Singapore income tax of a tax resident for Year of Assessment 2026, covering
  * employment income, director's fees, benefits in kind, rental and other income, employment
  * expenses, approved donations, personal reliefs (subject to the $80,000 cap) and the personal
- * income tax rebate.
+ * income tax rebate (nil for YA 2026).
  */
 export function calculateSingaporeTax(input: SingaporeTaxCalculationInput): InternationalTaxResult {
   const salary = positive(input.annualIncome);
@@ -123,9 +128,7 @@ export function calculateSingaporeTax(input: SingaporeTaxCalculationInput): Inte
 
   const otherRelief = round2(
     (reliefs.nsmanRelief ? NSMAN_RELIEF : 0) +
-      Math.min(positive(reliefs.courseFees), COURSE_FEES_RELIEF_CAP) +
-      singaporeLifeInsuranceRelief(positive(reliefs.lifeInsurancePremiums), cpfContributions) +
-      positive(reliefs.foreignMaidLevy),
+      singaporeLifeInsuranceRelief(positive(reliefs.lifeInsurancePremiums), cpfContributions),
   );
 
   const totalReliefsBeforeCap = round2(

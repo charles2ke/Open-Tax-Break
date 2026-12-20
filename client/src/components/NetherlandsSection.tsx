@@ -88,7 +88,7 @@ export function NetherlandsSection({ form, onChange, step }: Props) {
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-slate-900">1. Personal Situation</h2>
           <p className="text-xs text-slate-500">
-            2025 rates for a resident taxpayer below the AOW (state pension) age. The Netherlands has
+            2026 rates for a resident taxpayer below the AOW (state pension) age. The Netherlands has
             no provincial or municipal income tax.
           </p>
           <label className="flex items-center gap-2">
@@ -100,7 +100,7 @@ export function NetherlandsSection({ form, onChange, step }: Props) {
             <span className="text-sm text-slate-700">
               I have the 30% ruling (30%-regeling)
               <span className="block text-xs text-slate-500">
-                Exempts 30% of your employment income from tax, on salary up to the €246,000 norm
+                Exempts 30% of your employment income from tax, on salary up to the €262,000 norm
                 (maximum €73,800 tax free).
               </span>
             </span>
@@ -175,7 +175,7 @@ export function NetherlandsSection({ form, onChange, step }: Props) {
           </h2>
           <p className="text-xs text-slate-500">
             Your home adds a notional rental value to your income; mortgage interest is deductible.
-            Mortgage interest and personal deductions are only relieved at 37.48% in 2025.
+            Mortgage interest and personal deductions are only relieved at 37.56% in 2026.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberField
@@ -183,7 +183,7 @@ export function NetherlandsSection({ form, onChange, step }: Props) {
               example="€425,000"
               value={form.wozValue}
               onChange={(v) => update({ wozValue: v })}
-              helpText="Municipal valuation of your owner-occupied home. Adds 0.35% of the value as eigenwoningforfait (2.35% above €1,330,000)."
+              helpText="Municipal valuation of your owner-occupied home. Adds 0.35% of the value as eigenwoningforfait (2.35% above €1,350,000)."
             />
             <NumberField
               label="Mortgage interest paid (€)"
@@ -230,14 +230,14 @@ export function NetherlandsSection({ form, onChange, step }: Props) {
               example="€30,000"
               value={form.savings}
               onChange={(v) => update({ savings: v })}
-              helpText="Bank and savings balances. Deemed return of 1.44% for 2025."
+              helpText="Bank and savings balances. Deemed return of 1.28% for 2026 (provisional)."
             />
             <NumberField
               label="Investments and other assets (€)"
               example="€50,000"
               value={form.investments}
               onChange={(v) => update({ investments: v })}
-              helpText="Shares, bonds, crypto and second properties. Deemed return of 5.88% for 2025."
+              helpText="Shares, bonds, crypto and second properties. Deemed return of 6.00% for 2026."
             />
             <NumberField
               label="Other debts (€)"

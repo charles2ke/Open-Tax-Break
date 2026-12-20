@@ -1,10 +1,10 @@
 import { InternationalTaxResult, UkStudentLoanPlan, UkTaxCalculationInput } from '../types';
 
-/** 2025/26 personal allowance and the income at which it starts to taper away. */
+/** 2026/27 personal allowance and the income at which it starts to taper away. */
 const PERSONAL_ALLOWANCE = 12570;
 const ALLOWANCE_TAPER_THRESHOLD = 100000;
 
-/** 2025/26 rate bands, measured on taxable income (income after the personal allowance). */
+/** 2026/27 rate bands, measured on taxable income (income after the personal allowance). */
 const BASIC_RATE_LIMIT = 37700;
 const HIGHER_RATE_LIMIT = 125140;
 
@@ -12,8 +12,9 @@ const BASIC_RATE = 0.2;
 const HIGHER_RATE = 0.4;
 const ADDITIONAL_RATE = 0.45;
 
-const DIVIDEND_BASIC_RATE = 0.0875;
-const DIVIDEND_HIGHER_RATE = 0.3375;
+/** Dividend ordinary and upper rates rose by 2 percentage points from 6 April 2026. */
+const DIVIDEND_BASIC_RATE = 0.1075;
+const DIVIDEND_HIGHER_RATE = 0.3575;
 const DIVIDEND_ADDITIONAL_RATE = 0.3935;
 
 /** 0% band for savings interest, withdrawn £1 for £1 by non-savings income above the allowance. */
@@ -24,20 +25,20 @@ const PSA_BASIC_RATE_TAXPAYER = 1000;
 const PSA_HIGHER_RATE_TAXPAYER = 500;
 const DIVIDEND_ALLOWANCE = 500;
 
-/** Class 1 employee National Insurance for 2025/26. */
+/** Class 1 employee National Insurance for 2026/27. */
 const NI_PRIMARY_THRESHOLD = 12570;
 const NI_UPPER_EARNINGS_LIMIT = 50270;
 const NI_MAIN_RATE = 0.08;
 const NI_UPPER_RATE = 0.02;
 
-/** Student loan repayment thresholds and rates for 2025/26. */
+/** Student loan repayment thresholds and rates for 2026/27. */
 const STUDENT_LOAN_PLANS: Record<
   Exclude<UkStudentLoanPlan, 'none'>,
   { threshold: number; rate: number }
 > = {
-  plan1: { threshold: 26065, rate: 0.09 },
-  plan2: { threshold: 28470, rate: 0.09 },
-  plan4: { threshold: 32745, rate: 0.09 },
+  plan1: { threshold: 26900, rate: 0.09 },
+  plan2: { threshold: 29385, rate: 0.09 },
+  plan4: { threshold: 33795, rate: 0.09 },
   plan5: { threshold: 25000, rate: 0.09 },
   postgraduate: { threshold: 21000, rate: 0.06 },
 };
@@ -95,7 +96,7 @@ function taxSlice(
 
 /**
  * Estimates the UK income tax, National Insurance and student loan repayments of an England,
- * Wales or Northern Ireland resident for 2025/26. Savings interest and dividends are stacked on
+ * Wales or Northern Ireland resident for 2026/27. Savings interest and dividends are stacked on
  * top of non-savings income in the statutory order and keep their own 0% allowances.
  */
 export function calculateUkTax(input: UkTaxCalculationInput): InternationalTaxResult {
