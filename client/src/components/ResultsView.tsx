@@ -574,13 +574,13 @@ function InternationalResultsView({
         {result.country === 'singapore' && (
           <>
             <InternationalRow
-              label="Income tax before rebate"
+              label={result.singapore.taxRebate > 0 ? 'Income tax before rebate' : 'Income tax'}
               value={result.incomeTax}
               currency={result.currency}
             />
             {result.singapore.taxRebate > 0 && (
               <InternationalRow
-                label="Personal income tax rebate (60%, capped at S$200)"
+                label="Personal income tax rebate"
                 value={result.singapore.taxRebate}
                 currency={result.currency}
               />

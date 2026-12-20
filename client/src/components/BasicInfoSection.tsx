@@ -42,7 +42,7 @@ export function BasicInfoSection({ form, onChange }: Props) {
           <span className="mt-1 block text-xs text-slate-500">
             Pick the financial year the income was earned in (its assessment year is shown in
             brackets). Slab rates, deduction limits and capital gains rates for that year are
-            applied. Returns for the last five years are available.
+            applied. Financial years from FY 2021-22 onwards are available.
           </span>
         </label>
         <label className="block">
