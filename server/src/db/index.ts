@@ -79,6 +79,7 @@ function migrate(db: Database.Database): void {
 
   addColumnIfMissing(db, 'users', 'oauth_provider', 'TEXT');
   addColumnIfMissing(db, 'users', 'oauth_subject', 'TEXT');
+  addColumnIfMissing(db, 'users', 'token_version', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'tax_returns', 'efiling_provider', 'TEXT');
   addColumnIfMissing(db, 'tax_returns', 'efiling_checked_at', 'TEXT');
 }

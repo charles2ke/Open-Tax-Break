@@ -6,6 +6,7 @@ export interface AuthTokenPayload {
   userId: number;
   email: string;
   role: 'user' | 'admin';
+  tokenVersion?: number;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
   createUser,
   findOrCreateOAuthUser,
   findUserByEmail,
+  revokeUserTokens,
   toPublicUser,
 } from '../auth/userRepository';
 import {
@@ -48,7 +49,12 @@ authRouter.post('/signup', async (req, res, next) => {
     const passwordHash = await hashPassword(password);
     const user = createUser(email, passwordHash);
 
-    const token = signAuthToken({ userId: user.id, email: user.email, role: user.role });
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.token_version,
+    });
     res.cookie(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
@@ -73,7 +79,12 @@ authRouter.post('/login', async (req, res, next) => {
       throw new ValidationError('Invalid email or password');
     }
 
-    const token = signAuthToken({ userId: user.id, email: user.email, role: user.role });
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.token_version,
+    });
     res.cookie(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
@@ -86,7 +97,8 @@ authRouter.post('/login', async (req, res, next) => {
   }
 });
 
-authRouter.post('/logout', (_req, res) => {
+authRouter.post('/logout', (req, res) => {
+  if (req.user) revokeUserTokens(req.user.id);
   res.clearCookie(AUTH_COOKIE_NAME);
   res.status(204).send();
 });
@@ -172,7 +184,12 @@ authRouter.get('/oauth/:provider/callback', async (req, res, next) => {
       );
     }
 
-    const token = signAuthToken({ userId: user.id, email: user.email, role: user.role });
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.token_version,
+    });
     res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions());
     res.redirect(process.env.OAUTH_SUCCESS_REDIRECT_URL ?? '/');
   } catch (err) {

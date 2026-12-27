@@ -5,6 +5,7 @@ export interface UserRecord {
   email: string;
   password_hash: string;
   role: 'user' | 'admin';
+  token_version: number;
   /** Name of the OAuth provider the account was created with, when it was not a password signup. */
   oauth_provider: string | null;
   /** Stable account identifier at the OAuth provider. */
@@ -37,6 +38,10 @@ export function createUser(email: string, passwordHash: string, role: 'user' | '
     .prepare('INSERT INTO users (email, password_hash, role) VALUES (?, ?, ?)')
     .run(email.toLowerCase(), passwordHash, role);
   return findUserById(Number(result.lastInsertRowid)) as UserRecord;
+}
+
+export function revokeUserTokens(userId: number): void {
+  getDb().prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(userId);
 }
 
 /**
