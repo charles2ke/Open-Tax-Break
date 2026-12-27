@@ -44,10 +44,7 @@ export function revokeUserTokens(userId: number): void {
   getDb().prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(userId);
 }
 
-/**
- * Finds the account for an OAuth sign-in, linking the provider to an existing account with the
- * same (provider-verified) email address, and creating the account on first sign-in.
- */
+/** Finds an OAuth account or creates a regular account; existing emails are never auto-linked. */
 export function findOrCreateOAuthUser(
   provider: string,
   subject: string,
