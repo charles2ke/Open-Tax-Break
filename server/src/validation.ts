@@ -151,6 +151,10 @@ export function validateTaxCalculationInput(body: unknown): TaxCalculationInput 
     assertNonNegativeNumber(capitalGains.otherLTCG, 'capitalGains.otherLTCG');
   }
 
+  if (input.otherIncomeSources !== undefined) {
+    validateItrRecommenderInput(input.otherIncomeSources);
+  }
+
   assertNonNegativeNumber(input.taxAlreadyPaid, 'taxAlreadyPaid');
 
   return input as unknown as TaxCalculationInput;

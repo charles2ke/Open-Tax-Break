@@ -15,7 +15,7 @@ integrationsRouter.get('/status', (_req, res) => {
   const efiling = getEFilingProvider();
   res.json({
     efiling: { provider: efiling.name, simulated: efiling.simulated },
-    form26ASDownload: typeof efiling.fetchForm26AS === 'function',
+    form26ASDownload: efiling.simulated && typeof efiling.fetchForm26AS === 'function',
     fxRates: { provider: getFxRatesProvider().name },
     oauthProviders: listEnabledOAuthProviders(),
   });
@@ -33,6 +33,12 @@ integrationsRouter.post('/form-26as', requireAuth, async (req, res, next) => {
       throw new EFilingError(
         'Form 26AS download is not available on this server. Upload the statement from the ' +
           'income tax portal instead.',
+        501,
+      );
+    }
+    if (!provider.simulated) {
+      throw new EFilingError(
+        'Form 26AS download is unavailable until taxpayer authorization is verified.',
         501,
       );
     }

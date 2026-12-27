@@ -8,6 +8,7 @@
  */
 
 import { httpRequestJson } from './http';
+import { logger } from './logger';
 
 export interface MailAttachment {
   filename: string;
@@ -49,11 +50,10 @@ export class ConsoleMailProvider implements MailProvider {
   readonly name = 'console';
 
   async send(message: MailMessage): Promise<MailResult> {
-    // eslint-disable-next-line no-console
-    console.info(
-      `[integrations] email (not sent, MAIL_PROVIDER is not configured): "${message.subject}" ` +
-        `with ${message.attachments?.length ?? 0} attachment(s)`,
-    );
+    logger.info('email.not_configured', {
+      provider: this.name,
+      attachmentCount: message.attachments?.length ?? 0,
+    });
     return {
       delivered: false,
       provider: this.name,

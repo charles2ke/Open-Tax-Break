@@ -2,7 +2,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import crypto from 'crypto';
 import express, { NextFunction, Request, Response } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import session from 'express-session';
 import lusca from 'lusca';
 import {
@@ -15,12 +15,14 @@ import {
   recommendItrForm,
 } from '@tax-break/tax-engine';
 import { attachUser } from './auth/middleware';
+import { getDb } from './db';
 import { getEffectiveConfig, isKnownAssessmentYear } from './db/configRepository';
 import { adminRouter } from './routes/admin';
 import { authRouter } from './routes/auth';
 import { integrationsRouter } from './routes/integrations';
 import { taxReturnsRouter } from './routes/taxReturns';
 import { getFxRatesProvider } from './services/fxRates';
+import { logger } from './services/logger';
 import {
   ValidationError,
   validateAdvanceTaxInput,
@@ -44,6 +46,16 @@ function getAllowedOrigins(): string[] {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
+}
+
+function getTrustedProxyHops(): number {
+  const configured = process.env.TRUST_PROXY_HOPS;
+  if (configured === undefined || configured === '') return 0;
+  const hops = Number(configured);
+  if (!Number.isSafeInteger(hops) || hops < 0) {
+    throw new Error('TRUST_PROXY_HOPS must be a non-negative integer');
+  }
+  return hops;
 }
 
 /**
@@ -70,11 +82,7 @@ function getSessionSecret(): string {
   if (isProduction()) {
     throw new Error('SESSION_SECRET environment variable must be set in production');
   }
-  // eslint-disable-next-line no-console
-  console.warn(
-    'SESSION_SECRET is not set. Using a random development secret; CSRF tokens will be ' +
-      'invalidated on every server restart. Set SESSION_SECRET in production.',
-  );
+  logger.warn('csrf.ephemeral_session_secret');
   return crypto.randomBytes(32).toString('hex');
 }
 
@@ -112,6 +120,17 @@ function isIntegrationError(err: Error): err is Error & { status: number } {
 export function createApp() {
   const app = express();
   const allowedOrigins = getAllowedOrigins();
+  app.disable('x-powered-by');
+  app.set('trust proxy', getTrustedProxyHops());
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (isProduction()) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    }
+    next();
+  });
   app.use(
     cors({
       origin: allowedOrigins,
@@ -145,12 +164,17 @@ export function createApp() {
   app.use(attachUser);
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok' });
+    try {
+      getDb().prepare('SELECT 1').get();
+      res.json({ status: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'unavailable' });
+    }
   });
 
   app.get('/api/config/:assessmentYear', (req: Request, res: Response) => {
-    const { assessmentYear } = req.params;
-    if (!isKnownAssessmentYear(assessmentYear)) {
+    const assessmentYear = req.params.assessmentYear;
+    if (typeof assessmentYear !== 'string' || !isKnownAssessmentYear(assessmentYear)) {
       return res.status(404).json({
         error: `Unknown assessment year: ${assessmentYear}. Supported: ${listAssessmentYears().join(', ')}`,
       });
@@ -226,8 +250,7 @@ export function createApp() {
     if (isIntegrationError(err)) {
       return res.status(err.status).json({ error: err.message });
     }
-    // eslint-disable-next-line no-console
-    console.error(err);
+    logger.error('request.failed', { errorName: err.name, message: err.message });
     return res.status(500).json({ error: 'Internal server error' });
   });
 

@@ -1,7 +1,8 @@
 import { Router } from 'express';
-import type { ItrForm, RegimeComparisonResult, TaxCalculationInput } from '@tax-break/tax-engine';
+import type { ItrForm, TaxCalculationInput } from '@tax-break/tax-engine';
 import { generateItrJson, ItrJsonError, recommendItrForm } from '@tax-break/tax-engine';
 import { requireAuth } from '../auth/middleware';
+import { getEffectiveConfig } from '../db/configRepository';
 import {
   createTaxReturn,
   deleteTaxReturn,
@@ -16,7 +17,12 @@ import {
 } from '../services/export';
 import { EFilingError, getEFilingProvider, getEFilingProviderByName } from '../services/efilingProvider';
 import { getMailProvider } from '../services/mailProvider';
-import { ValidationError, validateItrTaxpayerDetails, validateTaxesPaidBreakdown } from '../validation';
+import { recalculateTaxReturn } from '../services/taxReturnCalculation';
+import {
+  ValidationError,
+  validateItrTaxpayerDetails,
+  validateTaxesPaidBreakdown,
+} from '../validation';
 
 export const taxReturnsRouter = Router();
 
@@ -32,17 +38,24 @@ function loadOwnedTaxReturn(id: number, userId: number) {
 
 taxReturnsRouter.post('/', (req, res, next) => {
   try {
-    const { assessmentYear, label, input, result } = req.body ?? {};
+    const { assessmentYear, label, input } = req.body ?? {};
     if (typeof assessmentYear !== 'string' || !assessmentYear) {
       throw new ValidationError('assessmentYear is required');
     }
-    if (typeof input !== 'object' || input === null) {
-      throw new ValidationError('input is required');
+    if (label !== undefined && (typeof label !== 'string' || label.length > 120)) {
+      throw new ValidationError('label must be a string of at most 120 characters');
     }
-    if (typeof result !== 'object' || result === null) {
-      throw new ValidationError('result is required');
+    const calculated = recalculateTaxReturn(input, getEffectiveConfig);
+    if (assessmentYear !== calculated.input.assessmentYear) {
+      throw new ValidationError('assessmentYear must match input.assessmentYear');
     }
-    const record = createTaxReturn(req.user!.id, assessmentYear, label, input, result);
+    const record = createTaxReturn(
+      req.user!.id,
+      calculated.input.assessmentYear,
+      label,
+      calculated.input,
+      calculated.result,
+    );
     res.status(201).json(serializeTaxReturn(record));
   } catch (err) {
     next(err);
@@ -110,8 +123,10 @@ taxReturnsRouter.post('/:id/efile', async (req, res, next) => {
       );
     }
     const provider = getEFilingProvider();
-    const input = JSON.parse(record.input_json) as TaxCalculationInput;
-    const result = JSON.parse(record.result_json) as RegimeComparisonResult;
+    const { input, result } = recalculateTaxReturn(JSON.parse(record.input_json), getEffectiveConfig);
+    if (input.assessmentYear !== record.assessment_year) {
+      throw new ValidationError('Saved assessment year does not match calculation input');
+    }
 
     // Real filing needs the personal details a computation does not: PAN, name, date of birth.
     // They are supplied per request and are never stored with the saved calculation.

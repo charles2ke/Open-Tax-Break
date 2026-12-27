@@ -31,6 +31,11 @@ export function getDb(): Database.Database {
   return dbInstance;
 }
 
+export function closeDb(): void {
+  dbInstance?.close();
+  dbInstance = undefined;
+}
+
 function migrate(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -92,5 +97,5 @@ function addColumnIfMissing(
 
 /** Test-only helper to reset module state between test files that use in-memory databases. */
 export function resetDbForTests(): void {
-  dbInstance = undefined;
+  closeDb();
 }

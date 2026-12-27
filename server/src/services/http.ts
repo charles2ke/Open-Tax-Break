@@ -6,6 +6,7 @@
  * failures, and logging that never prints credentials: request headers and known secret-bearing
  * fields are redacted before anything reaches the log.
  */
+import { logger } from './logger';
 
 export interface HttpRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -72,8 +73,7 @@ export function redactUrl(url: string): string {
 }
 
 function logWarning(label: string, message: string): void {
-  // eslint-disable-next-line no-console
-  console.warn(`[integrations] ${label}: ${message}`);
+  logger.warn('integration.retry', { integration: label, detail: message });
 }
 
 function delay(ms: number): Promise<void> {
