@@ -1,12 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AuthUser } from './api';
-import { getCurrentUser, login as apiLogin, logout as apiLogout, signup as apiSignup } from './api';
+import {
+  getCurrentUser,
+  login as apiLogin,
+  logout as apiLogout,
+  signup as apiSignup,
+  verifyMfa as apiVerifyMfa,
+} from './api';
 
 interface AuthContextValue {
   user: AuthUser | undefined;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  /** Resolves to true when a two-step code is still needed. */
+  login: (email: string, password: string) => Promise<boolean>;
+  verifyMfa: (code: string) => Promise<void>;
+  /** Stores the account returned by a request that changed it. */
+  updateUser: (user: AuthUser) => void;
+  /** Reads the account again, e.g. after the email address was confirmed. */
+  refreshUser: () => Promise<void>;
   signup: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -25,7 +37,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const loggedInUser = await apiLogin(email, password);
+    if (!loggedInUser) return true;
     setUser(loggedInUser);
+    return false;
+  }, []);
+
+  const verifyMfa = useCallback(async (code: string) => {
+    setUser(await apiVerifyMfa(code));
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    setUser(await getCurrentUser());
   }, []);
 
   const signup = useCallback(async (email: string, password: string) => {
@@ -39,7 +61,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, signup, logout }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        isLoading,
+        login,
+        verifyMfa,
+        updateUser: setUser,
+        refreshUser,
+        signup,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   Bar,
   BarChart,
@@ -10,19 +11,28 @@ import {
 } from 'recharts';
 import type {
   ComparisonCurrency,
+  InternationalTaxCalculationInput,
   InternationalTaxResult,
+  ReconciliationSources,
   RegimeComparisonResult,
   TaxCalculationInput,
   UsState,
 } from '@tax-break/tax-engine';
-import { COUNTRY_CURRENCIES } from '@tax-break/tax-engine';
+import { COUNTRY_CURRENCIES, runPreFilingChecks } from '@tax-break/tax-engine';
 import { AdvanceTaxAndItrSection } from './AdvanceTaxAndItrSection';
 import { CurrencyConverter } from './CurrencyConverter';
+import { LossSummary } from './LossSummary';
+import { PensionWhatIf } from './PensionWhatIf';
+import { PlanningSection } from './PlanningSection';
+import { PreFilingChecks } from './PreFilingChecks';
+import { PrintSummary } from './PrintSummary';
 import { SaveExportActions } from './SaveExportActions';
 
 interface Props {
   result: RegimeComparisonResult | InternationalTaxResult;
-  input?: TaxCalculationInput;
+  input?: TaxCalculationInput | InternationalTaxCalculationInput;
+  /** Statements imported into the form, compared with the entries before filing. */
+  sources?: ReconciliationSources;
   onBack: () => void;
   onRequireLogin?: () => void;
   /** Opens the country comparison for the estimate's gross salary (and US state, if any). */
@@ -59,13 +69,20 @@ function employmentIncome(result: InternationalTaxResult): number {
 
 function ResultsNav({ onBack, onCompare }: { onBack: () => void; onCompare?: () => void }) {
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-2 print:hidden">
       <button
         type="button"
         onClick={onBack}
         className="text-sm font-medium text-indigo-600 hover:underline"
       >
         ← Back to form
+      </button>
+      <button
+        type="button"
+        onClick={() => window.print()}
+        className="text-sm font-medium text-indigo-600 hover:underline"
+      >
+        Print summary
       </button>
       {onCompare && (
         <button
@@ -80,16 +97,39 @@ function ResultsNav({ onBack, onCompare }: { onBack: () => void; onCompare?: () 
   );
 }
 
-export function ResultsView({ result, input, onBack, onRequireLogin, onCompareCountries }: Props) {
+export function ResultsView(props: Props) {
+  const { result, input, onBack, onCompareCountries } = props;
   if ('country' in result) {
     return (
       <InternationalResultsView
         result={result}
+        input={input && 'country' in input ? input : undefined}
         onBack={onBack}
         onCompareCountries={onCompareCountries}
       />
     );
   }
+  return (
+    <IndiaResultsView
+      {...props}
+      result={result}
+      input={input && !('country' in input) ? input : undefined}
+    />
+  );
+}
+
+function IndiaResultsView({
+  result,
+  input,
+  sources,
+  onBack,
+  onRequireLogin,
+  onCompareCountries,
+}: Props & { result: RegimeComparisonResult; input?: TaxCalculationInput }) {
+  const issues = useMemo(
+    () => (input ? runPreFilingChecks(input, result, sources) : []),
+    [input, result, sources],
+  );
   const { old: oldRegime, new: newRegime, recommendedRegime, savings } = result;
   const recommended = recommendedRegime === 'old' ? oldRegime : newRegime;
   // The new regime taxes all of the salary, including HRA, so this is the full gross salary.
@@ -107,133 +147,155 @@ export function ResultsView({ result, input, onBack, onRequireLogin, onCompareCo
   ];
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10">
-      <ResultsNav
-        onBack={onBack}
-        onCompare={
-          onCompareCountries && grossSalary > 0
-            ? () => onCompareCountries(grossSalary, 'INR')
-            : undefined
-        }
-      />
+    <>
+      {input && <PrintSummary input={input} result={result} issues={issues} />}
+      <div className={`mx-auto max-w-4xl px-4 py-10 ${input ? 'print:hidden' : ''}`}>
+        <ResultsNav
+          onBack={onBack}
+          onCompare={
+            onCompareCountries && grossSalary > 0
+              ? () => onCompareCountries(grossSalary, 'INR')
+              : undefined
+          }
+        />
 
-      <div className="rounded-lg bg-emerald-50 p-4 text-center">
-        <p className="text-sm font-medium text-emerald-800">Recommended Regime</p>
-        <p className="text-2xl font-bold capitalize text-emerald-900">{recommendedRegime} Regime</p>
-        <p className="text-sm text-emerald-700">
-          You save {formatCurrency(savings)} compared to the other regime.
+        <div className="rounded-lg bg-emerald-50 p-4 text-center">
+          <p className="text-sm font-medium text-emerald-800">Recommended Regime</p>
+          <p className="text-2xl font-bold capitalize text-emerald-900">{recommendedRegime} Regime</p>
+          <p className="text-sm text-emerald-700">
+            You save {formatCurrency(savings)} compared to the other regime.
+          </p>
+        </div>
+
+        <div className="mt-8 grid gap-6 sm:grid-cols-2">
+          <RegimeCard title="Old Regime" data={oldRegime} highlighted={recommendedRegime === 'old'} />
+          <RegimeCard title="New Regime" data={newRegime} highlighted={recommendedRegime === 'new'} />
+        </div>
+
+        <PreFilingChecks issues={issues} />
+
+        <div className="mt-10 h-72 w-full">
+          <h3 className="mb-2 text-lg font-semibold text-slate-900">Comparison Chart</h3>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="name" />
+              <YAxis />
+              <Tooltip formatter={(value) => formatCurrency(Number(value ?? 0))} />
+              <Legend />
+              <Bar dataKey="Total Tax" fill="#4f46e5" />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="mt-10 overflow-x-auto">
+          <h3 className="mb-2 text-lg font-semibold text-slate-900">Detailed Breakdown</h3>
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead>
+              <tr>
+                <th className="py-2 pr-4 text-left font-semibold text-slate-700">Particulars</th>
+                <th className="py-2 pr-4 text-right font-semibold text-slate-700">Old Regime</th>
+                <th className="py-2 text-right font-semibold text-slate-700">New Regime</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              <OptionalRow
+                label="Business & Trading Income"
+                old={oldRegime.businessIncomeAfterSetOff}
+                newR={newRegime.businessIncomeAfterSetOff}
+              />
+              <OptionalRow
+                label="Foreign Income Taxed in India"
+                old={oldRegime.foreign?.taxableForeignIncome}
+                newR={newRegime.foreign?.taxableForeignIncome}
+              />
+              <Row
+                label="Gross Total Income"
+                old={oldRegime.grossTotalIncome}
+                newR={newRegime.grossTotalIncome}
+              />
+              <Row
+                label="Total Deductions"
+                old={oldRegime.totalDeductions}
+                newR={newRegime.totalDeductions}
+              />
+              <Row
+                label="Taxable Income"
+                old={oldRegime.taxableIncome}
+                newR={newRegime.taxableIncome}
+              />
+              <Row
+                label="Tax Before Rebate"
+                old={oldRegime.taxBeforeRebate}
+                newR={newRegime.taxBeforeRebate}
+              />
+              <Row label="Rebate (Sec 87A)" old={oldRegime.rebate} newR={newRegime.rebate} />
+              <Row
+                label="Tax After Rebate"
+                old={oldRegime.taxAfterRebate}
+                newR={newRegime.taxAfterRebate}
+              />
+              <Row label="Surcharge" old={oldRegime.surcharge} newR={newRegime.surcharge} />
+              <Row
+                label="Capital Gains Tax"
+                old={oldRegime.capitalGains.totalCapitalGainsTax}
+                newR={newRegime.capitalGains.totalCapitalGainsTax}
+              />
+              <OptionalRow
+                label="Crypto Tax (30%)"
+                old={oldRegime.vda?.tax}
+                newR={newRegime.vda?.tax}
+              />
+              <Row label="Health & Education Cess (4%)" old={oldRegime.cess} newR={newRegime.cess} />
+              <OptionalRow
+                label="Less: Foreign Tax Credit"
+                old={oldRegime.foreign?.foreignTaxCredit}
+                newR={newRegime.foreign?.foreignTaxCredit}
+              />
+              <tr className="font-semibold">
+                <td className="py-2 pr-4">Total Tax Liability</td>
+                <td className="py-2 pr-4 text-right">
+                  {formatCurrency(oldRegime.totalTaxLiability)}
+                </td>
+                <td className="py-2 text-right">{formatCurrency(newRegime.totalTaxLiability)}</td>
+              </tr>
+              <Row
+                label="Effective Tax Rate"
+                old={oldRegime.effectiveTaxRate}
+                newR={newRegime.effectiveTaxRate}
+                suffix="%"
+              />
+            </tbody>
+          </table>
+        </div>
+
+        <LossSummary breakdown={recommended} />
+
+        {input && <AdvanceTaxAndItrSection input={input} breakdown={recommended} />}
+
+        {input && <PlanningSection input={input} />}
+
+        {input && onRequireLogin && (
+          <SaveExportActions input={input} result={result} onRequireLogin={onRequireLogin} />
+        )}
+
+        <p className="mt-10 text-xs text-slate-400">
+          This calculation is for informational and estimation purposes only. It is not a substitute
+          for professional tax advice or official e-filing.
         </p>
       </div>
-
-      <div className="mt-8 grid gap-6 sm:grid-cols-2">
-        <RegimeCard title="Old Regime" data={oldRegime} highlighted={recommendedRegime === 'old'} />
-        <RegimeCard title="New Regime" data={newRegime} highlighted={recommendedRegime === 'new'} />
-      </div>
-
-      <div className="mt-10 h-72 w-full">
-        <h3 className="mb-2 text-lg font-semibold text-slate-900">Comparison Chart</h3>
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={chartData}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="name" />
-            <YAxis />
-            <Tooltip formatter={(value) => formatCurrency(Number(value ?? 0))} />
-            <Legend />
-            <Bar dataKey="Total Tax" fill="#4f46e5" />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-
-      <div className="mt-10 overflow-x-auto">
-        <h3 className="mb-2 text-lg font-semibold text-slate-900">Detailed Breakdown</h3>
-        <table className="min-w-full divide-y divide-slate-200 text-sm">
-          <thead>
-            <tr>
-              <th className="py-2 pr-4 text-left font-semibold text-slate-700">Particulars</th>
-              <th className="py-2 pr-4 text-right font-semibold text-slate-700">Old Regime</th>
-              <th className="py-2 text-right font-semibold text-slate-700">New Regime</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            <Row
-              label="Gross Total Income"
-              old={oldRegime.grossTotalIncome}
-              newR={newRegime.grossTotalIncome}
-            />
-            <Row
-              label="Total Deductions"
-              old={oldRegime.totalDeductions}
-              newR={newRegime.totalDeductions}
-            />
-            <Row
-              label="Taxable Income"
-              old={oldRegime.taxableIncome}
-              newR={newRegime.taxableIncome}
-            />
-            <Row
-              label="Tax Before Rebate"
-              old={oldRegime.taxBeforeRebate}
-              newR={newRegime.taxBeforeRebate}
-            />
-            <Row label="Rebate (Sec 87A)" old={oldRegime.rebate} newR={newRegime.rebate} />
-            <Row
-              label="Tax After Rebate"
-              old={oldRegime.taxAfterRebate}
-              newR={newRegime.taxAfterRebate}
-            />
-            <Row label="Surcharge" old={oldRegime.surcharge} newR={newRegime.surcharge} />
-            <Row
-              label="Capital Gains Tax"
-              old={oldRegime.capitalGains.totalCapitalGainsTax}
-              newR={newRegime.capitalGains.totalCapitalGainsTax}
-            />
-            <Row label="Health & Education Cess (4%)" old={oldRegime.cess} newR={newRegime.cess} />
-            <tr className="font-semibold">
-              <td className="py-2 pr-4">Total Tax Liability</td>
-              <td className="py-2 pr-4 text-right">
-                {formatCurrency(oldRegime.totalTaxLiability)}
-              </td>
-              <td className="py-2 text-right">{formatCurrency(newRegime.totalTaxLiability)}</td>
-            </tr>
-            <Row
-              label="Effective Tax Rate"
-              old={oldRegime.effectiveTaxRate}
-              newR={newRegime.effectiveTaxRate}
-              suffix="%"
-            />
-          </tbody>
-        </table>
-      </div>
-
-      {input && (
-        <AdvanceTaxAndItrSection
-          assessmentYear={input.assessmentYear}
-          totalTaxLiability={recommended.totalTaxLiability}
-          taxAlreadyPaid={input.taxAlreadyPaid ?? 0}
-          hasCapitalGains={recommended.capitalGains.totalCapitalGainsIncome > 0}
-          hasHouseProperty={Boolean(input.houseProperty)}
-          totalIncome={recommended.grossTotalIncome}
-        />
-      )}
-
-      {input && onRequireLogin && (
-        <SaveExportActions input={input} result={result} onRequireLogin={onRequireLogin} />
-      )}
-
-      <p className="mt-10 text-xs text-slate-400">
-        This calculation is for informational and estimation purposes only. It is not a substitute
-        for professional tax advice or official e-filing.
-      </p>
-    </div>
+    </>
   );
 }
 
 function InternationalResultsView({
   result,
+  input,
   onBack,
   onCompareCountries,
 }: {
   result: InternationalTaxResult;
+  input?: InternationalTaxCalculationInput;
   onBack: () => void;
   onCompareCountries?: Props['onCompareCountries'];
 }) {
@@ -539,7 +601,11 @@ function InternationalResultsView({
         {result.country === 'uk' && (
           <>
             <InternationalRow
-              label="Income tax on earnings and other income"
+              label={
+                result.uk.scottishTaxpayer
+                  ? 'Income tax on earnings and other income (Scottish rates)'
+                  : 'Income tax on earnings and other income'
+              }
               value={result.uk.nonSavingsTax}
               currency={result.currency}
             />
@@ -557,11 +623,32 @@ function InternationalResultsView({
                 currency={result.currency}
               />
             )}
+            {result.uk.marriageAllowanceReduction > 0 && (
+              <InternationalRow
+                label="Marriage allowance (taken off your tax)"
+                value={result.uk.marriageAllowanceReduction}
+                currency={result.currency}
+              />
+            )}
             <InternationalRow
-              label="Employee National Insurance"
+              label="Employee National Insurance (Class 1)"
               value={result.uk.nationalInsurance}
               currency={result.currency}
             />
+            {result.uk.class4NationalInsurance > 0 && (
+              <InternationalRow
+                label="Self-employed National Insurance (Class 4)"
+                value={result.uk.class4NationalInsurance}
+                currency={result.currency}
+              />
+            )}
+            {result.uk.class2NationalInsurance > 0 && (
+              <InternationalRow
+                label="Voluntary National Insurance (Class 2)"
+                value={result.uk.class2NationalInsurance}
+                currency={result.currency}
+              />
+            )}
             {result.uk.studentLoanRepayment > 0 && (
               <InternationalRow
                 label="Student loan repayment"
@@ -643,6 +730,13 @@ function InternationalResultsView({
                 currency={result.currency}
               />
             )}
+            {result.localTax !== undefined && result.localTax > 0 && (
+              <InternationalRow
+                label="Estimated local income tax"
+                value={result.localTax}
+                currency={result.currency}
+              />
+            )}
           </>
         ) : result.taxCredits > 0 &&
           result.country !== 'netherlands' &&
@@ -663,12 +757,20 @@ function InternationalResultsView({
         {result.country === 'ireland' && (
           <>
             <InternationalRow
-              label="Universal Social Charge (USC)"
+              label={
+                result.ireland.reducedUscApplied
+                  ? 'Universal Social Charge (USC, reduced rates)'
+                  : 'Universal Social Charge (USC)'
+              }
               value={result.ireland.universalSocialCharge}
               currency={result.currency}
             />
             <InternationalRow
-              label="Employee PRSI"
+              label={
+                result.ireland.prsiCredit > 0
+                  ? `Employee PRSI (after a ${formatCurrency(result.ireland.prsiCredit, result.currency)} credit)`
+                  : 'Employee PRSI'
+              }
               value={result.ireland.prsi}
               currency={result.currency}
             />
@@ -741,27 +843,25 @@ function InternationalResultsView({
         currency={result.currency}
         label="Total estimated tax"
       />
+      {input && <PensionWhatIf input={input} currency={result.currency} />}
       <p className="mt-8 text-xs text-slate-400">
-        This resident-individual estimate excludes most additional payroll/social-security
-        contributions, local taxes, and other country-specific reliefs. It only applies tax credits
+        This resident-individual estimate is for information only. It leaves out payroll charges and
+        local taxes that are not shown above, and other country-specific reliefs. It only applies tax credits
         where they are shown above.
         {result.country === 'ireland' &&
           ' Irish figures use the 2026 bands, credits and USC rates, a 4.2375% Class A employee' +
             ' PRSI rate (4.2% to September and 4.35% from October 2026) and the 31% capital gains' +
-            ' tax rate for disposals from 7 October 2026 (earlier disposals were taxed at 33%),' +
-            ' and assume you are under 70 with no medical card. The PRSI tapered' +
-            ' credit for low weekly earnings and the reduced USC rates for medical card holders' +
-            ' are not applied.'}
+            ' tax rate for disposals from 7 October 2026 (earlier disposals were taxed at 33%).' +
+            ' The PRSI credit assumes your pay is spread evenly over the year.'}
         {result.country === 'uk' &&
-          ' UK figures use the 2026/27 England, Wales and Northern Ireland rates, the personal,' +
-            ' savings and dividend allowances, Class 1 employee National Insurance and student' +
-            ' loan repayments. Scottish rates, Class 2/4 National Insurance and the marriage' +
-            ' allowance are not applied.'}
+          ' UK figures use the 2026/27 rates, the personal, savings and dividend allowances,' +
+            ' National Insurance and student loan repayments.'}
         {result.country === 'us' &&
           ' US figures use the 2026 federal brackets for your filing status, the standard or' +
             ' itemised deduction, preferential capital gains rates, the child tax credit, payroll' +
-            ' taxes and the net investment income tax. State tax is estimated with 2025 single-filer' +
-            ' brackets, and city and county income taxes are not included.'}
+            ' taxes and the net investment income tax. State tax uses the 2026 brackets for your' +
+            ' filing status and leaves out most state credits and special rules. Built-in local' +
+            ' taxes cover New York City, Yonkers, Philadelphia, Detroit and Maryland only.'}
         {result.country === 'singapore' &&
           ' Singapore figures use the Year of Assessment 2026 resident rates and the $80,000' +
             ' personal relief cap; no personal income tax rebate was granted for YA 2026.' +
@@ -799,6 +899,11 @@ function InternationalRow({
       <dd>{suffix ? `${value.toFixed(2)}${suffix}` : formatCurrency(value, currency)}</dd>
     </div>
   );
+}
+
+/** A row that only appears when one of the regimes has an amount for it. */
+function OptionalRow({ label, old = 0, newR = 0 }: { label: string; old?: number; newR?: number }) {
+  return old !== 0 || newR !== 0 ? <Row label={label} old={old} newR={newR} /> : null;
 }
 
 function Row({

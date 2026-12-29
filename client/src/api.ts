@@ -92,20 +92,31 @@ export async function calculateAdvanceTax(
   totalTaxLiability: number,
   taxAlreadyPaid: number,
   assessmentYear: AssessmentYear,
+  isPresumptive = false,
 ): Promise<AdvanceTaxResult> {
   if (import.meta.env.VITE_CALCULATION_MODE === 'local') {
-    return calculateAdvanceTaxLocally(totalTaxLiability, taxAlreadyPaid, assessmentYear);
+    return calculateAdvanceTaxLocally(
+      totalTaxLiability,
+      taxAlreadyPaid,
+      assessmentYear,
+      isPresumptive,
+    );
   }
 
   try {
     return await request<AdvanceTaxResult>('/api/advance-tax', {
       method: 'POST',
-      body: JSON.stringify({ totalTaxLiability, taxAlreadyPaid, assessmentYear }),
+      body: JSON.stringify({ totalTaxLiability, taxAlreadyPaid, assessmentYear, isPresumptive }),
     });
   } catch (error) {
     if (!(error instanceof ApiError) || error.status === 404) {
       // Offline or static hosting without a backend: compute in the browser instead.
-      return calculateAdvanceTaxLocally(totalTaxLiability, taxAlreadyPaid, assessmentYear);
+      return calculateAdvanceTaxLocally(
+      totalTaxLiability,
+      taxAlreadyPaid,
+      assessmentYear,
+      isPresumptive,
+    );
     }
     throw error;
   }
@@ -161,6 +172,8 @@ export interface AuthUser {
   id: number;
   email: string;
   role: 'user' | 'admin';
+  emailVerified: boolean;
+  mfaEnabled: boolean;
 }
 
 export async function signup(email: string, password: string): Promise<AuthUser> {
@@ -171,12 +184,50 @@ export async function signup(email: string, password: string): Promise<AuthUser>
   return user;
 }
 
-export async function login(email: string, password: string): Promise<AuthUser> {
-  const { user } = await request<{ user: AuthUser }>('/api/auth/login', {
+/** Returns undefined when the account also needs a two-step code, sent with `verifyMfa`. */
+export async function login(email: string, password: string): Promise<AuthUser | undefined> {
+  const { user } = await request<{ user?: AuthUser; mfaRequired?: boolean }>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });
   return user;
+}
+
+function postAuth<T>(path: string, body: Record<string, string> = {}): Promise<T> {
+  return request<T>(`/api/auth/${path}`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+/** Finishes a sign-in with an authenticator or recovery code. */
+export async function verifyMfa(code: string): Promise<AuthUser> {
+  return (await postAuth<{ user: AuthUser }>('mfa/verify', { code })).user;
+}
+
+export function setupMfa(): Promise<{ secret: string; otpauthUri: string }> {
+  return postAuth('mfa/setup');
+}
+
+export function enableMfa(code: string): Promise<{ user: AuthUser; recoveryCodes: string[] }> {
+  return postAuth('mfa/enable', { code });
+}
+
+export async function disableMfa(code: string): Promise<AuthUser> {
+  return (await postAuth<{ user: AuthUser }>('mfa/disable', { code })).user;
+}
+
+export async function verifyEmail(token: string): Promise<string> {
+  return (await postAuth<{ message: string }>('verify-email', { token })).message;
+}
+
+export async function resendVerification(): Promise<string> {
+  return (await postAuth<{ message: string }>('resend-verification')).message;
+}
+
+export async function forgotPassword(email: string): Promise<string> {
+  return (await postAuth<{ message: string }>('forgot-password', { email })).message;
+}
+
+export async function resetPassword(token: string, password: string): Promise<string> {
+  return (await postAuth<{ message: string }>('reset-password', { token, password })).message;
 }
 
 export async function logout(): Promise<void> {

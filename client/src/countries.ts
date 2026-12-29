@@ -26,7 +26,8 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
       'HRA exemption and house property (self-occupied or let-out)',
       '80C, 80D, 80CCD(1B), 80TTA/80TTB, 80E and 80G deductions',
       'Capital gains under Sections 111A, 112A and 112',
-      'Form 26AS upload that pre-fills your income and TDS',
+      'Crypto, F&O, intraday, freelance and foreign income, with loss carry-forward',
+      'Form 16, Form 26AS and AIS uploads that pre-fill your income and flag mismatches',
     ],
     comparisonNote:
       'Cheaper of the old and new regimes for a resident below 60, with the salaried standard deduction, the Section 87A rebate, surcharge and 4% cess. No HRA or Chapter VI-A deductions; EPF contributions are not deducted.',
@@ -39,7 +40,7 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
     tagline: 'Detailed PAYE estimate including USC, PRSI, RSUs and pension relief.',
     features: [
       'Income tax at 20%/40% with your standard rate cut-off point',
-      'USC and PRSI on all payroll income',
+      'USC and PRSI on all payroll income, with the PRSI credit and reduced USC rates',
       'RSU vesting taxed as pay, share sales at 31% CGT',
       'Age-related pension/AVC relief',
       'Medical expenses and rent tax credits',
@@ -73,7 +74,8 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
       'Personal allowance taper and basic/higher/additional rate bands',
       'Savings starting rate, personal savings and dividend allowances',
       'Pension and Gift Aid relief that widen your rate bands',
-      'Class 1 employee National Insurance',
+      'Class 1, 2 and 4 National Insurance',
+      'Scottish income tax rates and the marriage allowance',
       'Student loan and postgraduate loan repayments',
     ],
     comparisonNote:
@@ -90,7 +92,7 @@ export const COUNTRY_OPTIONS: CountryOption[] = [
       'Standard or itemised deductions and above-the-line adjustments',
       'Qualified dividends and long-term gains at 0%/15%/20%',
       'Child tax credit, payroll, self-employment and net investment income taxes',
-      'State income tax for all 50 states and DC',
+      'State income tax for all 50 states and DC, plus major city and county taxes',
     ],
     comparisonNote:
       'Federal income tax for a single filer with the standard deduction, plus Social Security and Medicare taxes and, if you choose a state, its income tax.',
