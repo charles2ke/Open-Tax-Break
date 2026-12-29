@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { getConfig } from '@tax-break/tax-engine';
+import { getConfig, toCapitalGainsInput } from '@tax-break/tax-engine';
+import type { CapitalGainsStatementSummary } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
 import { CapitalGainsStatementUpload } from './CapitalGainsStatementUpload';
 import { NumberField } from './NumberField';
@@ -21,11 +21,31 @@ function formatRate(rate: number): string {
   return `${Number((rate * 100).toFixed(2))}%`;
 }
 
+/**
+ * Fills only the kinds of income the statement covers, so a crypto report does not wipe the
+ * totals of a share report uploaded before it.
+ */
+function applyStatement(form: FormState, summary: CapitalGainsStatementSummary): FormState {
+  const hasCapitalGains = Object.values(summary.india).some((total) => total !== 0);
+  const { fno, intraday } = summary.trading;
+  return {
+    ...form,
+    capitalGains: hasCapitalGains
+      ? { ...form.capitalGains, ...toCapitalGainsInput(summary.india) }
+      : form.capitalGains,
+    business: {
+      ...form.business,
+      ...(fno !== 0 ? { fnoProfitOrLoss: fno } : {}),
+      ...(intraday !== 0 ? { intradayProfitOrLoss: intraday } : {}),
+    },
+    vda: summary.vda.saleConsideration > 0 ? { ...form.vda, ...summary.vda } : form.vda,
+  };
+}
+
 export function CapitalGainsSection({ form, onChange }: Props) {
   const capitalGains = form.capitalGains;
   const config = getConfig(form.assessmentYear);
   const rates = config.capitalGains;
-  const [lossWarning, setLossWarning] = useState<string | null>(null);
 
   const update = (patch: Partial<FormState['capitalGains']>) =>
     onChange((f) => ({ ...f, capitalGains: { ...f.capitalGains, ...patch } }));
@@ -40,33 +60,9 @@ export function CapitalGainsSection({ form, onChange }: Props) {
       <CapitalGainsStatementUpload
         variant="india"
         onImport={(summary) => {
-          const buckets = summary.india;
-          const hasLoss =
-            buckets.equitySTCG < 0 ||
-            buckets.equityLTCG < 0 ||
-            buckets.otherSTCG < 0 ||
-            buckets.otherLTCG < 0;
-          setLossWarning(
-            hasLoss
-              ? 'The statement includes a net loss in at least one category. This estimator does ' +
-                  'not model loss set-off or carry-forward, so losses are not applied and the ' +
-                  'affected category has been set to ₹0 — adjust manually if you want to model a ' +
-                  'partial set-off.'
-              : null,
-          );
-          update({
-            equitySTCG: Math.max(buckets.equitySTCG, 0),
-            equityLTCG: Math.max(buckets.equityLTCG, 0),
-            otherSTCG: Math.max(buckets.otherSTCG, 0),
-            otherLTCG: Math.max(buckets.otherLTCG, 0),
-          });
+          onChange((f) => applyStatement(f, summary));
         }}
       />
-      {lossWarning && (
-        <p role="alert" className="text-xs font-medium text-amber-700">
-          {lossWarning}
-        </p>
-      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <NumberField
           label="Short-Term Capital Gains - Listed Equity/Equity MF (Sec 111A)"
@@ -95,6 +91,20 @@ export function CapitalGainsSection({ form, onChange }: Props) {
           value={capitalGains.otherLTCG}
           onChange={(v) => update({ otherLTCG: v })}
           helpText={`Debt funds, property or unlisted shares held long-term, taxed at ${formatRate(rates.otherLTCGRate)}. Indexation benefit is not modelled.`}
+        />
+        <NumberField
+          label="Short-Term Capital Loss This Year"
+          example="₹25,000"
+          value={capitalGains.shortTermLoss}
+          onChange={(v) => update({ shortTermLoss: v })}
+          helpText="Enter as a positive amount. Set off against short-term and then long-term gains; the rest is carried forward for 8 years."
+        />
+        <NumberField
+          label="Long-Term Capital Loss This Year"
+          example="₹60,000"
+          value={capitalGains.longTermLoss}
+          onChange={(v) => update({ longTermLoss: v })}
+          helpText="Enter as a positive amount. Set off against long-term gains only."
         />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">

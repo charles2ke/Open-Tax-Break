@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   InternationalTaxCalculationInput,
+  ReconciliationSources,
   TaxCalculationInput,
   TaxCountry,
   UsState,
 } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
-import { initialFormState } from '../formTypes';
+import { initialFormState, toTaxCalculationInput } from '../formTypes';
 import { COUNTRY_OPTIONS, getCountryOption } from '../countries';
 import { BasicInfoSection } from './BasicInfoSection';
 import { SalarySection } from './SalarySection';
@@ -16,6 +17,13 @@ import { OtherIncomeSection } from './OtherIncomeSection';
 import { DeductionsSection } from './DeductionsSection';
 import { CapitalGainsSection } from './CapitalGainsSection';
 import { Form26ASUpload } from './Form26ASUpload';
+import { Form16Upload } from './Form16Upload';
+import { AisUpload } from './AisUpload';
+import { ReconciliationPanel } from './ReconciliationPanel';
+import { BusinessIncomeSection } from './BusinessIncomeSection';
+import { VdaSection } from './VdaSection';
+import { ForeignIncomeSection } from './ForeignIncomeSection';
+import { BroughtForwardLossesSection } from './BroughtForwardLossesSection';
 import {
   IrelandSection,
   IRELAND_STEP_TITLES,
@@ -59,10 +67,18 @@ const INDIA_STEP_TITLES = [
   'Other income',
   'Deductions',
   'Capital gains',
+  'Business & trading',
+  'Crypto',
+  'Foreign income',
+  'Earlier losses',
 ];
 
 interface Props {
-  onSubmit: (input: TaxCalculationInput | InternationalTaxCalculationInput) => void;
+  onSubmit: (
+    input: TaxCalculationInput | InternationalTaxCalculationInput,
+    /** Statements imported into the India form, for the checks on the results page. */
+    sources?: ReconciliationSources,
+  ) => void;
   isSubmitting: boolean;
   errorMessage?: string;
   initialCountry?: TaxCountry;
@@ -70,25 +86,6 @@ interface Props {
   initialAnnualIncome?: number;
   /** US state to fill in when `initialCountry` is the US. */
   initialUsState?: UsState | '';
-}
-
-function toTaxCalculationInput(form: FormState): TaxCalculationInput {
-  return {
-    assessmentYear: form.assessmentYear,
-    ageCategory: form.ageCategory,
-    salary: form.salary,
-    houseProperty: form.houseProperty,
-    otherIncome: form.otherIncome,
-    deductions: {
-      section80C: form.deductions.section80C,
-      section80D: form.deductions.section80D,
-      section80CCD1B: form.deductions.section80CCD1B,
-      section80E: form.deductions.section80E,
-      section80G: form.deductions.section80G,
-    },
-    capitalGains: form.capitalGains,
-    taxAlreadyPaid: form.taxAlreadyPaid,
-  };
 }
 
 export function TaxForm({
@@ -108,6 +105,7 @@ export function TaxForm({
       ? { ...initialFormState, salary: { ...initialFormState.salary, basic: initialAnnualIncome } }
       : initialFormState,
   );
+  const [sources, setSources] = useState<ReconciliationSources>({});
   const [country, setCountry] = useState<TaxCountry>(initialCountry ?? 'india');
   const [step, setStep] = useState(0);
   const [irelandForm, setIrelandForm] = useState<IrelandFormState>(() =>
@@ -142,10 +140,31 @@ export function TaxForm({
             return <DeductionsSection form={form} onChange={handleChange} />;
           case 5:
             return <CapitalGainsSection form={form} onChange={handleChange} />;
+          case 6:
+            return <BusinessIncomeSection form={form} onChange={handleChange} />;
+          case 7:
+            return <VdaSection form={form} onChange={handleChange} />;
+          case 8:
+            return <ForeignIncomeSection form={form} onChange={handleChange} />;
+          case 9:
+            return <BroughtForwardLossesSection form={form} onChange={handleChange} />;
           default:
             return (
               <>
-                <Form26ASUpload assessmentYear={form.assessmentYear} onChange={handleChange} />
+                <Form16Upload
+                  onChange={handleChange}
+                  onImport={(form16) => setSources((s) => ({ ...s, form16 }))}
+                />
+                <Form26ASUpload
+                  assessmentYear={form.assessmentYear}
+                  onChange={handleChange}
+                  onImport={(form26as) => setSources((s) => ({ ...s, form26as }))}
+                />
+                <AisUpload
+                  onChange={handleChange}
+                  onImport={(ais) => setSources((s) => ({ ...s, ais }))}
+                />
+                <ReconciliationPanel form={form} sources={sources} />
                 <BasicInfoSection form={form} onChange={handleChange} />
               </>
             );
@@ -186,7 +205,7 @@ export function TaxForm({
       title,
       content: <SingaporeSection form={singaporeForm} onChange={setSingaporeForm} step={index} />,
     }));
-  }, [country, form, irelandForm, netherlandsForm, ukForm, usForm, singaporeForm]);
+  }, [country, form, sources, irelandForm, netherlandsForm, ukForm, usForm, singaporeForm]);
 
   const currentStep = Math.min(step, steps.length - 1);
   const isLastStep = currentStep === steps.length - 1;
@@ -202,7 +221,7 @@ export function TaxForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (country === 'india') {
-          onSubmit(toTaxCalculationInput(form));
+          onSubmit(toTaxCalculationInput(form), sources);
         } else if (country === 'ireland') {
           onSubmit(toIrelandTaxCalculationInput(irelandForm));
         } else if (country === 'netherlands') {

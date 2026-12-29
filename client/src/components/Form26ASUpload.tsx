@@ -7,6 +7,8 @@ import type { FormState } from '../formTypes';
 interface Props {
   assessmentYear: string;
   onChange: (updater: (form: FormState) => FormState) => void;
+  /** Receives the parsed statement so it can be reconciled with the form later. */
+  onImport: (summary: Form26ASSummary) => void;
 }
 
 function formatCurrency(amount: number): string {
@@ -36,7 +38,7 @@ function applySummary(form: FormState, summary: Form26ASSummary): FormState {
   };
 }
 
-export function Form26ASUpload({ assessmentYear, onChange }: Props) {
+export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [summary, setSummary] = useState<Form26ASSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +65,7 @@ export function Form26ASUpload({ assessmentYear, onChange }: Props) {
     try {
       const parsed = await fetchForm26AS(assessmentYear, pan.trim().toUpperCase());
       onChange((form) => applySummary(form, parsed));
+      onImport(parsed);
       setSummary(parsed);
     } catch (err) {
       setError(
@@ -97,6 +100,7 @@ export function Form26ASUpload({ assessmentYear, onChange }: Props) {
         return;
       }
       onChange((form) => applySummary(form, parsed));
+      onImport(parsed);
       setSummary(parsed);
     } catch {
       setError('That file could not be read. Please upload the text or CSV export of Form 26AS.');

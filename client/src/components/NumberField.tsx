@@ -48,7 +48,8 @@ export function NumberField({
       )}
       <input
         type="number"
-        inputMode="decimal"
+        inputMode={min < 0 ? undefined : 'decimal'}
+        step="any"
         min={min}
         disabled={disabled}
         placeholder="0"

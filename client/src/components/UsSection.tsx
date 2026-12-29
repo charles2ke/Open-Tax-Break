@@ -1,6 +1,11 @@
 import { useState } from 'react';
-import type { UsFilingStatus, UsState, UsTaxCalculationInput } from '@tax-break/tax-engine';
-import { listUsStates } from '@tax-break/tax-engine';
+import type {
+  UsFilingStatus,
+  UsLocality,
+  UsState,
+  UsTaxCalculationInput,
+} from '@tax-break/tax-engine';
+import { listUsLocalities, listUsStates } from '@tax-break/tax-engine';
 import { CapitalGainsStatementUpload } from './CapitalGainsStatementUpload';
 import { NumberField } from './NumberField';
 
@@ -9,6 +14,8 @@ const US_STATES = listUsStates();
 export interface UsFormState {
   filingStatus: UsFilingStatus;
   state: UsState | '';
+  locality: UsLocality | '';
+  localTaxRate: number;
   annualIncome: number;
   bonus: number;
   selfEmploymentIncome: number;
@@ -29,6 +36,8 @@ export interface UsFormState {
 export const initialUsFormState: UsFormState = {
   filingStatus: 'single',
   state: 'CA',
+  locality: '',
+  localTaxRate: 0,
   annualIncome: 0,
   bonus: 0,
   selfEmploymentIncome: 0,
@@ -58,6 +67,7 @@ export function toUsTaxCalculationInput(form: UsFormState): UsTaxCalculationInpu
     country: 'us',
     filingStatus: form.filingStatus,
     ...(form.state ? { state: form.state } : {}),
+    ...(form.locality ? { locality: form.locality } : { localTaxRate: form.localTaxRate }),
     annualIncome: form.annualIncome,
     bonus: form.bonus,
     selfEmploymentIncome: form.selfEmploymentIncome,
@@ -94,6 +104,7 @@ export function UsSection({ form, onChange, step }: Props) {
   const update = (patch: Partial<UsFormState>) => onChange((f) => ({ ...f, ...patch }));
   const show = (index: number) => step === undefined || step === index;
   const [lossWarning, setLossWarning] = useState<string | null>(null);
+  const localities = form.state ? listUsLocalities(form.state) : [];
 
   return (
     <div className="space-y-10">
@@ -133,7 +144,9 @@ export function UsSection({ form, onChange, step }: Props) {
               <select
                 className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
                 value={form.state}
-                onChange={(e) => update({ state: e.target.value as UsState | '' })}
+                onChange={(e) =>
+                  update({ state: e.target.value as UsState | '', locality: '' })
+                }
               >
                 <option value="">None (federal taxes only)</option>
                 {US_STATES.map((state) => (
@@ -143,10 +156,41 @@ export function UsSection({ form, onChange, step }: Props) {
                 ))}
               </select>
               <span className="mt-1 block text-xs text-slate-500">
-                State income tax is estimated using single-filer brackets. City and county income
-                taxes are not included.
+                State income tax uses the 2026 brackets for your filing status.
               </span>
             </label>
+            {localities.length > 0 && (
+              <label className="block">
+                <span className="text-sm font-medium text-slate-700">City or county</span>
+                <span className="mt-0.5 block text-xs font-normal text-slate-400">
+                  Example: {localities[0].name}
+                </span>
+                <select
+                  className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
+                  value={form.locality}
+                  onChange={(e) => update({ locality: e.target.value as UsLocality | '' })}
+                >
+                  <option value="">None, or not listed</option>
+                  {localities.map((locality) => (
+                    <option key={locality.code} value={locality.code}>
+                      {locality.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-xs text-slate-500">
+                  Places whose resident income tax is built in.
+                </span>
+              </label>
+            )}
+            {!form.locality && (
+              <NumberField
+                label="Local income tax rate (%)"
+                example="1.5"
+                value={form.localTaxRate}
+                onChange={(v) => update({ localTaxRate: Math.min(v, 20) })}
+                helpText="If your city, county or school district taxes income, enter its resident rate. Leave empty if it does not."
+              />
+            )}
             <NumberField
               label="Children under 17"
               example="2"

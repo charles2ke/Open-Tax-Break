@@ -1,0 +1,123 @@
+import { useState } from 'react';
+import type { AssessmentYear, Form16Summary } from '@tax-break/tax-engine';
+import { listAssessmentYears, parseForm16Text } from '@tax-break/tax-engine';
+import type { FormState } from '../formTypes';
+import { extractPdfText, isPasswordError } from '../pdfText';
+import { FileUploadCard } from './FileUploadCard';
+import { ImportSummary } from './ImportSummary';
+
+interface Props {
+  onChange: (updater: (form: FormState) => FormState) => void;
+  onImport: (summary: Form16Summary) => void;
+}
+
+function supportedYear(summary: Form16Summary): AssessmentYear | undefined {
+  return listAssessmentYears().find((year) => year === summary.financialYear);
+}
+
+function applyForm16(form: FormState, summary: Form16Summary): FormState {
+  const { basic, hraReceived, lta, specialAllowance } = form.salary;
+  const salaryIsEmpty = basic + hraReceived + lta + specialAllowance === 0;
+  const { deductions } = form;
+  const premiums = deductions.section80D;
+  const has80D = premiums.selfAndFamilyPremium + premiums.parentsPremium > 0;
+  return {
+    ...form,
+    assessmentYear: supportedYear(summary) ?? form.assessmentYear,
+    // The exempt HRA stays in: the calculator works it out from the rent, and only for the old
+    // regime.
+    salary: salaryIsEmpty
+      ? { ...form.salary, specialAllowance: summary.grossSalary }
+      : form.salary,
+    deductions: {
+      section80C: deductions.section80C || summary.deductions.section80C,
+      section80CCD1B: deductions.section80CCD1B || summary.deductions.section80CCD1B,
+      section80D: has80D
+        ? premiums
+        : { ...premiums, selfAndFamilyPremium: summary.deductions.section80D },
+      section80E: deductions.section80E || summary.deductions.section80E,
+      section80G: deductions.section80G || summary.deductions.section80G,
+    },
+    taxAlreadyPaid: form.taxAlreadyPaid || summary.taxDeducted,
+  };
+}
+
+export function Form16Upload({ onChange, onImport }: Props) {
+  const [summary, setSummary] = useState<Form16Summary | null>(null);
+  const [password, setPassword] = useState('');
+  const [needsPassword, setNeedsPassword] = useState(false);
+
+  const warnings = summary ? [...summary.warnings] : [];
+  if (summary?.financialYear && !supportedYear(summary)) {
+    warnings.push(
+      `This Form 16 is for ${summary.financialYear}, which is not supported, so the year above was left unchanged.`,
+    );
+  }
+
+  return (
+    <FileUploadCard
+      title="💼 Have your Form 16?"
+      description={
+        <>
+          Upload the <strong>PDF</strong> your employer issued, with Part B, and we will fill in your
+          salary, deductions and TDS. A scanned copy cannot be read.
+        </>
+      }
+      buttonLabel="Upload Form 16"
+      accept=".pdf,.txt,application/pdf,text/plain"
+      onFile={async (file) => {
+        setSummary(null);
+        let text: string;
+        if (/\.txt$/i.test(file.name)) {
+          text = await file.text();
+        } else {
+          try {
+            text = await extractPdfText(file, password || undefined);
+          } catch (error) {
+            if (isPasswordError(error)) {
+              setNeedsPassword(true);
+              throw new Error(
+                'This PDF is locked. Enter its password below and choose the file again.',
+              );
+            }
+            throw new Error('That PDF could not be read. Check that the file is not damaged.');
+          }
+        }
+        const parsed = parseForm16Text(text);
+        onChange((form) => applyForm16(form, parsed));
+        onImport(parsed);
+        setSummary(parsed);
+        setPassword('');
+        setNeedsPassword(false);
+      }}
+    >
+      {needsPassword && (
+        <label className="mt-3 block text-xs font-medium text-slate-700">
+          PDF password (often your PAN, or PAN and date of birth)
+          <input
+            type="password"
+            autoComplete="off"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="mt-1 block w-56 rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
+          />
+        </label>
+      )}
+      {summary && (
+        <ImportSummary
+          lines={[
+            { label: 'Gross salary → Special allowance', amount: summary.grossSalary },
+            { label: 'HRA exemption (not filled in)', amount: summary.hraExemption },
+            { label: 'Section 80C', amount: summary.deductions.section80C },
+            { label: 'Section 80CCD(1B)', amount: summary.deductions.section80CCD1B },
+            { label: 'Section 80D', amount: summary.deductions.section80D },
+            { label: 'Section 80E', amount: summary.deductions.section80E },
+            { label: 'Section 80G', amount: summary.deductions.section80G },
+            { label: 'Tax deducted', amount: summary.taxDeducted },
+          ]}
+          warnings={warnings}
+        />
+      )}
+    </FileUploadCard>
+  );
+}
