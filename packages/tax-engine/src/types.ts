@@ -198,6 +198,11 @@ export type IrelandTaxCalculationInput = InternationalTaxCalculationBase & {
   medicalExpenses?: number;
   /** Rent paid on a principal private residence, relieved at 20% up to the rent tax credit cap. */
   rentPaid?: number;
+  /**
+   * Whether you hold a full medical card or are aged 70 or over. The reduced USC rates then apply
+   * when total income is EUR 60,000 or less.
+   */
+  reducedUsc?: boolean;
   state?: never;
 };
 
@@ -254,7 +259,10 @@ export type UkStudentLoanPlan =
   | 'plan5'
   | 'postgraduate';
 
-/** Detailed UK (England, Wales and Northern Ireland) inputs. Only `annualIncome` is required. */
+/** Your side of a Marriage Allowance claim. */
+export type UkMarriageAllowance = 'none' | 'transfer' | 'receive';
+
+/** Detailed UK inputs. Only `annualIncome` is required. */
 export type UkTaxCalculationInput = InternationalTaxCalculationBase & {
   country: 'uk';
   /** Bonus or commission paid through payroll during the tax year. */
@@ -275,6 +283,12 @@ export type UkTaxCalculationInput = InternationalTaxCalculationBase & {
   giftAidDonations?: number;
   /** Student loan plan repaid through payroll. Defaults to `none`. */
   studentLoanPlan?: UkStudentLoanPlan;
+  /** Whether you live in Scotland, so the Scottish rates apply to your non-savings income. */
+  scottishTaxpayer?: boolean;
+  /** Whether you transfer GBP 1,260 of allowance to, or receive it from, your spouse. */
+  marriageAllowance?: UkMarriageAllowance;
+  /** Pay voluntary Class 2 contributions when profits are below the small profits threshold. */
+  voluntaryClass2?: boolean;
   state?: never;
 };
 
@@ -410,8 +424,12 @@ export interface IrelandTaxBreakdown {
   standardRateCutOff: number;
   /** Universal Social Charge on gross income (no pension relief applies). */
   universalSocialCharge: number;
-  /** Class A employee PRSI. */
+  /** Whether the reduced USC rates were applied. */
+  reducedUscApplied: boolean;
+  /** Class A employee PRSI after the tapered credit. */
   prsi: number;
+  /** Tapered PRSI credit already deducted from `prsi` (weekly earnings of EUR 352.01 to EUR 424). */
+  prsiCredit: number;
   /** Chargeable gain on shares sold, after allowable costs and losses forward. */
   capitalGain: number;
   /** Chargeable gain after the annual personal CGT exemption. */
@@ -495,14 +513,22 @@ export interface UkTaxBreakdown {
   dividendAllowance: number;
   /** Upper limit of the basic rate band after any Gift Aid extension. */
   basicRateLimit: number;
-  /** Tax on non-savings income at 20%/40%/45%. */
+  /** Whether the Scottish rates were applied to non-savings income. */
+  scottishTaxpayer: boolean;
+  /** Tax on non-savings income at 20%/40%/45%, or at the Scottish rates. */
   nonSavingsTax: number;
   /** Tax on savings interest above the 0% bands. */
   savingsTax: number;
   /** Tax on dividends above the dividend allowance. */
   dividendTax: number;
+  /** Marriage Allowance tax reduction received (20% of GBP 1,260), after the eligibility checks. */
+  marriageAllowanceReduction: number;
   /** Class 1 employee National Insurance on salary and bonus. */
   nationalInsurance: number;
+  /** Class 4 National Insurance on self-employment profit. */
+  class4NationalInsurance: number;
+  /** Voluntary Class 2 National Insurance, only when chosen and profits are below the threshold. */
+  class2NationalInsurance: number;
   /** Student loan (and postgraduate loan) repayments deducted through payroll. */
   studentLoanRepayment: number;
   /** Total income less income tax, National Insurance and student loan repayments. */

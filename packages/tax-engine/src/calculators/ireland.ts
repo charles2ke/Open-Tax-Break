@@ -53,6 +53,15 @@ const USC_BANDS: SlabBracket[] = [
   { from: 70044, to: null, rate: 0.08 },
 ];
 
+/** 2026 reduced USC bands for medical card holders and people aged 70 or over. */
+const REDUCED_USC_BANDS: SlabBracket[] = [
+  { from: 0, to: 12012, rate: 0.005 },
+  { from: 12012, to: null, rate: 0.02 },
+];
+
+/** The reduced USC rates only apply when total income is at or below this amount. */
+const REDUCED_USC_INCOME_LIMIT = 60000;
+
 /** Total income at or below this amount is exempt from USC. */
 const USC_EXEMPTION_THRESHOLD = 13000;
 
@@ -62,8 +71,17 @@ const USC_EXEMPTION_THRESHOLD = 13000;
  */
 const PRSI_RATE = (9 * 0.042 + 3 * 0.0435) / 12;
 
-/** Weekly earnings at or below this amount are exempt from employee PRSI (EUR 352 per week). */
-const PRSI_ANNUAL_EXEMPTION = 352 * 52;
+/** Weekly earnings at or below this amount are exempt from employee PRSI. */
+const PRSI_WEEKLY_EXEMPTION = 352;
+
+/**
+ * Tapered PRSI credit: EUR 12 a week at EUR 352.01, reduced by one-sixth of the earnings above that
+ * and withdrawn once earnings exceed EUR 424 a week.
+ */
+const PRSI_CREDIT_MAX = 12;
+const PRSI_CREDIT_START = 352.01;
+const PRSI_CREDIT_LIMIT = 424;
+const WEEKS_PER_YEAR = 52;
 
 /**
  * Standard capital gains tax rate for disposals on or after 7 October 2026 (reduced from 33% by
@@ -112,16 +130,34 @@ export function irelandPensionRelief(
   return Math.min(contributions, PENSION_RELIEF_LIMIT[ageBand] * relievableEarnings);
 }
 
-/** Universal Social Charge on gross income for a taxpayer under 70 with no medical card. */
-export function irelandUsc(grossIncome: number): number {
-  if (grossIncome <= USC_EXEMPTION_THRESHOLD) return 0;
-  return round2(calculateSlabTax(grossIncome, USC_BANDS));
+/** Whether the reduced USC rates apply to a medical card holder or someone aged 70 or over. */
+export function irelandReducedUscApplies(grossIncome: number, reducedUsc?: boolean): boolean {
+  return Boolean(reducedUsc) && grossIncome <= REDUCED_USC_INCOME_LIMIT;
 }
 
-/** Class A employee PRSI on gross income. */
+/** Universal Social Charge on gross income. */
+export function irelandUsc(grossIncome: number, reducedUsc?: boolean): number {
+  if (grossIncome <= USC_EXEMPTION_THRESHOLD) return 0;
+  const bands = irelandReducedUscApplies(grossIncome, reducedUsc) ? REDUCED_USC_BANDS : USC_BANDS;
+  return round2(calculateSlabTax(grossIncome, bands));
+}
+
+/** Weekly tapered PRSI credit for the given gross weekly earnings. */
+export function irelandWeeklyPrsiCredit(weeklyEarnings: number): number {
+  if (weeklyEarnings <= PRSI_WEEKLY_EXEMPTION || weeklyEarnings > PRSI_CREDIT_LIMIT) return 0;
+  const excess = Math.max(0, weeklyEarnings - PRSI_CREDIT_START);
+  return Math.max(0, PRSI_CREDIT_MAX - excess / 6);
+}
+
+/** Class A employee PRSI for one week, after the tapered credit. */
+export function irelandWeeklyPrsi(weeklyEarnings: number, rate: number = PRSI_RATE): number {
+  if (weeklyEarnings <= PRSI_WEEKLY_EXEMPTION) return 0;
+  return Math.max(0, weeklyEarnings * rate - irelandWeeklyPrsiCredit(weeklyEarnings));
+}
+
+/** Annual Class A employee PRSI, assuming gross income is earned evenly over 52 weeks. */
 export function irelandPrsi(grossIncome: number): number {
-  if (grossIncome <= PRSI_ANNUAL_EXEMPTION) return 0;
-  return round2(grossIncome * PRSI_RATE);
+  return round2(irelandWeeklyPrsi(grossIncome / WEEKS_PER_YEAR) * WEEKS_PER_YEAR);
 }
 
 /**
@@ -171,7 +207,7 @@ export function calculateIrelandTax(input: IrelandTaxCalculationInput): Internat
   // Credits are non-refundable: they can reduce income tax to zero but never below it.
   const taxCredits = round2(Math.min(incomeTax, availableCredits));
 
-  const universalSocialCharge = irelandUsc(grossIncome);
+  const universalSocialCharge = irelandUsc(grossIncome, input.reducedUsc);
   const prsi = irelandPrsi(grossIncome);
 
   const capitalGain = round2(
@@ -204,7 +240,9 @@ export function calculateIrelandTax(input: IrelandTaxCalculationInput): Internat
       pensionRelief,
       standardRateCutOff,
       universalSocialCharge,
+      reducedUscApplied: irelandReducedUscApplies(grossIncome, input.reducedUsc),
       prsi,
+      prsiCredit: round2(irelandWeeklyPrsiCredit(grossIncome / WEEKS_PER_YEAR) * WEEKS_PER_YEAR),
       capitalGain,
       taxableCapitalGain,
       capitalGainsTax,
