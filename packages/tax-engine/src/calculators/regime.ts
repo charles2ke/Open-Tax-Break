@@ -2,27 +2,36 @@ import { getConfig } from '../config';
 import {
   AssessmentYearConfig,
   DeductionsBreakdown,
+  ForeignIncomeEntry,
   Regime,
   TaxBreakdown,
   TaxCalculationInput,
 } from '../types';
+import { calculateBusinessIncome } from './business';
 import { calculateCapitalGains } from './capitalGains';
 import { calculateDeductions } from './deductions';
 import { calculateHouseProperty } from './houseProperty';
 import { calculateHraExemption } from './hra';
+import { applyLossSetOff } from './lossSetOff';
 import { calculateRebate87A } from './rebate';
 import { calculateSlabTax } from './slabTax';
 import { calculateSurcharge } from './surcharge';
+import { calculateVda, vdaRegimeApplies } from './vda';
 
 /** Maximum house property loss that can be set off against other heads (Section 71(3A)). */
 const HOUSE_PROPERTY_LOSS_SET_OFF_CAP = 200000;
 
-function calculateGrossIncome(
+function calculateIncomeHeads(
   input: TaxCalculationInput,
   homeLoanInterestCap: number,
   regime: Regime,
-  otherSTCG: number,
-): { grossTotalIncome: number; salaryIncome: number; hraExemption: number } {
+): {
+  salaryIncome: number;
+  hraExemption: number;
+  housePropertyIncome: number;
+  excessHousePropertyLoss: number;
+  otherIncomeTotal: number;
+} {
   let salaryIncome = 0;
   let hraExemption = 0;
   if (input.salary) {
@@ -60,6 +69,9 @@ function calculateGrossIncome(
         : Math.max(houseProperty.incomeFromHouseProperty, -HOUSE_PROPERTY_LOSS_SET_OFF_CAP)
       : houseProperty.incomeFromHouseProperty;
 
+  const excessHousePropertyLoss =
+    regime === 'old' ? Math.max(0, housePropertyIncome - houseProperty.incomeFromHouseProperty) : 0;
+
   const otherIncome = input.otherIncome;
   const otherIncomeTotal =
     Math.max(0, otherIncome?.savingsInterest ?? 0) +
@@ -67,9 +79,30 @@ function calculateGrossIncome(
     Math.max(0, otherIncome?.dividendIncome ?? 0) +
     Math.max(0, otherIncome?.otherIncome ?? 0);
 
-  const grossTotalIncome = salaryIncome + housePropertyIncome + otherIncomeTotal + otherSTCG;
+  return {
+    salaryIncome,
+    hraExemption,
+    housePropertyIncome,
+    excessHousePropertyLoss,
+    otherIncomeTotal,
+  };
+}
 
-  return { grossTotalIncome, salaryIncome, hraExemption };
+/** Foreign tax credit (Section 90/91): the lower of the foreign tax and the Indian tax on it. */
+function calculateForeignTaxCredit(
+  entries: ForeignIncomeEntry[],
+  indianTax: number,
+  taxableIncome: number,
+): number {
+  if (taxableIncome <= 0) return 0;
+  const averageRate = indianTax / taxableIncome;
+  const credit = entries.reduce(
+    (total, entry) =>
+      total +
+      Math.min(Math.max(0, entry.taxPaid ?? 0), Math.max(0, entry.amount) * averageRate),
+    0,
+  );
+  return Math.min(credit, indianTax);
 }
 
 /**
@@ -85,14 +118,59 @@ export function calculateTaxForRegime(
   const config = configOverride ?? getConfig(input.assessmentYear);
   const regimeConfig = config[regime];
 
-  const capitalGains = calculateCapitalGains(input.capitalGains, config.capitalGains);
+  const residency = input.residency ?? 'resident';
+  const isHuf = input.taxpayerType === 'huf';
+  // The higher exemption limits and Section 80TTB are for resident senior individuals only.
+  const ageCategory = residency === 'nonResident' || isHuf ? 'below60' : input.ageCategory;
+  // Foreign income is outside the Indian net for non-residents and RNOR (unless it comes from a
+  // business controlled from India, which is not modelled).
+  const foreignIncome = residency === 'resident' ? (input.foreignIncome ?? []) : [];
+  const foreignTotal = (matches: (entry: ForeignIncomeEntry) => boolean) =>
+    foreignIncome.filter(matches).reduce((sum, entry) => sum + Math.max(0, entry.amount), 0);
+  const foreignSalary = foreignTotal((entry) => entry.head === 'salary');
+  const foreignOther = foreignTotal((entry) => entry.head !== 'salary');
+  const esopShortTermGain =
+    residency === 'resident' ? Math.max(0, input.esopRsu?.shortTermGain ?? 0) : 0;
+  const esopLongTermGain =
+    residency === 'resident' ? Math.max(0, input.esopRsu?.longTermGain ?? 0) : 0;
 
-  const { grossTotalIncome, salaryIncome, hraExemption } = calculateGrossIncome(
-    input,
-    config.homeLoanInterestCap.selfOccupied,
-    regime,
-    capitalGains.otherSTCGAddedToIncome,
-  );
+  const incomeHeads = calculateIncomeHeads(input, config.homeLoanInterestCap.selfOccupied, regime);
+  const { hraExemption } = incomeHeads;
+  const salaryIncome =
+    incomeHeads.salaryIncome + Math.max(0, input.esopRsu?.perquisiteValue ?? 0) + foreignSalary;
+
+  const business = calculateBusinessIncome(input.businessIncome);
+  const vda = calculateVda(input.vda);
+  const vdaIsSpecial = vdaRegimeApplies(input.assessmentYear);
+
+  const { heads, breakdown: losses } = applyLossSetOff({
+    heads: {
+      houseProperty: incomeHeads.housePropertyIncome,
+      otherSources: incomeHeads.otherIncomeTotal + foreignOther,
+      business: business.nonSpeculativeTotal,
+      speculative: business.speculativeTotal,
+      equitySTCG: Math.max(0, input.capitalGains?.equitySTCG ?? 0),
+      otherSTCG: Math.max(0, input.capitalGains?.otherSTCG ?? 0) + esopShortTermGain,
+      equityLTCG: Math.max(0, input.capitalGains?.equityLTCG ?? 0),
+      otherLTCG: Math.max(0, input.capitalGains?.otherLTCG ?? 0) + esopLongTermGain,
+    },
+    shortTermLoss: input.capitalGains?.shortTermLoss ?? 0,
+    longTermLoss: input.capitalGains?.longTermLoss ?? 0,
+    excessHousePropertyLoss: incomeHeads.excessHousePropertyLoss,
+    broughtForward: input.broughtForwardLosses ?? [],
+    assessmentYear: input.assessmentYear,
+  });
+
+  const capitalGains = calculateCapitalGains(heads, config.capitalGains);
+  const businessIncomeAfterSetOff = heads.business + heads.speculative;
+  const grossTotalIncome =
+    salaryIncome +
+    heads.houseProperty +
+    heads.otherSources +
+    businessIncomeAfterSetOff +
+    capitalGains.otherSTCGAddedToIncome +
+    // Before Section 115BBH, crypto gains are treated as ordinary income.
+    (vdaIsSpecial ? 0 : vda.taxableGains);
 
   // The standard deduction under Section 16(ia) is only available against salary income and
   // cannot exceed it.
@@ -100,19 +178,24 @@ export function calculateTaxForRegime(
 
   const deductionsBreakdown: DeductionsBreakdown = calculateDeductions(
     regime,
-    input.ageCategory,
+    ageCategory,
     config,
-    input.deductions,
+    // Sections 80CCD(1B) and 80E are for individuals only.
+    isHuf ? { ...input.deductions, section80CCD1B: 0, section80E: 0 } : input.deductions,
     input.otherIncome,
     standardDeduction,
   );
 
   const taxableIncome = Math.max(0, grossTotalIncome - deductionsBreakdown.total);
 
-  const slabs = regimeConfig.slabs[input.ageCategory];
+  const slabs = regimeConfig.slabs[ageCategory];
   const taxBeforeRebate = calculateSlabTax(taxableIncome, slabs);
 
-  const rebate = calculateRebate87A(taxableIncome, taxBeforeRebate, regimeConfig.rebate87A);
+  // Section 87A is only available to resident individuals.
+  const rebate =
+    residency === 'nonResident' || isHuf
+      ? 0
+      : calculateRebate87A(taxableIncome, taxBeforeRebate, regimeConfig.rebate87A);
   const taxAfterRebate = Math.max(0, taxBeforeRebate - rebate);
 
   const { surcharge, marginalRelief } = calculateSurcharge(
@@ -130,7 +213,18 @@ export function calculateTaxForRegime(
   const capitalGainsCess = capitalGains.totalCapitalGainsTax * regimeConfig.cessRate;
   const capitalGainsTaxWithCess = capitalGains.totalCapitalGainsTax + capitalGainsCess;
 
-  const totalTaxLiability = Math.round(taxPlusSurcharge + cess + capitalGainsTaxWithCess);
+  // Section 115BBH tax sits outside the slabs too: no deduction, rebate or set-off reduces it.
+  const vdaTax = vdaIsSpecial ? vda.tax : 0;
+  const vdaTaxWithCess = vdaTax * (1 + regimeConfig.cessRate);
+  const foreignTaxCredit = calculateForeignTaxCredit(
+    foreignIncome,
+    taxPlusSurcharge + cess,
+    taxableIncome,
+  );
+
+  const totalTaxLiability = Math.round(
+    taxPlusSurcharge + cess + capitalGainsTaxWithCess + vdaTaxWithCess - foreignTaxCredit,
+  );
 
   const effectiveTaxRate = grossTotalIncome > 0 ? (totalTaxLiability / grossTotalIncome) * 100 : 0;
 
@@ -151,5 +245,10 @@ export function calculateTaxForRegime(
     effectiveTaxRate,
     taxableSalaryIncome: salaryIncome,
     hraExemption,
+    businessIncomeAfterSetOff,
+    business,
+    vda: { ...vda, tax: vdaTax },
+    losses,
+    foreign: { taxableForeignIncome: foreignSalary + foreignOther, foreignTaxCredit },
   };
 }

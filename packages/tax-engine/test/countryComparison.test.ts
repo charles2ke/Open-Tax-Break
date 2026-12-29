@@ -90,7 +90,7 @@ describe('compareCountryTaxes', () => {
       usState: 'CA',
     }).entries;
     expect(us.state).toBe('CA');
-    expect(us.totalTax).toBe(26131.7);
+    expect(us.totalTax).toBe(25888.86);
   });
 
   it('only needs exchange rates for the requested countries', () => {

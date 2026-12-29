@@ -138,7 +138,7 @@ describe('calculateUsTax', () => {
   it('adds state income tax when a state of residence is given', () => {
     const result = calculateUsTax({ country: 'us', annualIncome: 100000, state: 'CA' });
     expect(result.state).toBe('CA');
-    expect(result.stateTax).toBeCloseTo(5311.7, 2);
-    expect(result.totalTaxLiability).toBeCloseTo(result.incomeTax + result.us.ficaTax + 5311.7, 2);
+    expect(result.stateTax).toBeCloseTo(5068.86, 2);
+    expect(result.totalTaxLiability).toBeCloseTo(result.incomeTax + result.us.ficaTax + 5068.86, 2);
   });
 });

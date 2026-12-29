@@ -9,6 +9,7 @@
  * receiving provider before submission.
  */
 
+import { buildItrRecommenderInput } from '../calculators/itrRecommender';
 import {
   AssessmentYear,
   ItrForm,
@@ -267,6 +268,34 @@ function buildRefund(
   };
 }
 
+/** Rejects income that ITR-1 and ITR-4 cannot report, rather than dropping it from the return. */
+function assertFormCoversIncome(
+  form: ItrForm,
+  input: TaxCalculationInput,
+  breakdown: TaxBreakdown,
+): void {
+  const facts = buildItrRecommenderInput(input, breakdown);
+  const hasEsop = (input.esopRsu?.perquisiteValue ?? 0) > 0;
+  const hasUnsupportedBusiness =
+    facts.hasBusinessOrProfessionIncome &&
+    (form === 'ITR-1' || !facts.isPresumptiveTaxationScheme);
+  if (
+    hasUnsupportedBusiness ||
+    hasEsop ||
+    facts.hasForeignAssetsOrIncome ||
+    facts.hasLossesToCarryForward ||
+    facts.isResidentIndividual === false ||
+    (form === 'ITR-1' && facts.isHuf) ||
+    (input.vda?.gains ?? 0) > 0 ||
+    (input.vda?.losses ?? 0) > 0
+  ) {
+    throw new ItrJsonError(
+      `${form} cannot report the business, crypto, foreign, employer-share or loss details of ` +
+        'this return; prepare ITR-2 or ITR-3 on the e-filing portal.',
+    );
+  }
+}
+
 /**
  * Builds the ITR JSON document for a completed calculation.
  *
@@ -290,6 +319,7 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
 
   const regime = options.regime ?? result.recommendedRegime;
   const breakdown = regime === 'old' ? result.old : result.new;
+  assertFormCoversIncome(form, input, breakdown);
   const createdAt = options.createdAt ?? new Date();
   const normalisedTaxpayer: ItrTaxpayerDetails = { ...taxpayer, pan };
 
@@ -298,7 +328,8 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
     breakdown.grossTotalIncome -
       breakdown.taxableSalaryIncome -
       otherSourcesTotal(input) -
-      breakdown.capitalGains.otherSTCGAddedToIncome,
+      breakdown.capitalGains.otherSTCGAddedToIncome -
+      (breakdown.businessIncomeAfterSetOff ?? 0),
   );
   const key = form === 'ITR-1' ? 'ITR1' : 'ITR4';
 
@@ -333,6 +364,9 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
         round(breakdown.taxableSalaryIncome - breakdown.deductionsBreakdown.standardDeduction),
         0,
       ),
+      ...(form === 'ITR-4'
+        ? { IncomeFromBusinessProf: round(breakdown.businessIncomeAfterSetOff ?? 0) }
+        : {}),
       TypeOfHP: input.houseProperty?.type === 'let-out' ? 'LOP' : 'SOP',
       TotalIncomeOfHP: houseProperty,
       IncomeOthSrc: round(otherSourcesTotal(input)),

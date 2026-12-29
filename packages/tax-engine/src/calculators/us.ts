@@ -1,4 +1,5 @@
 import { calculateSlabTax } from './slabTax';
+import { calculateUsLocalTax, US_LOCAL_TAX_CONFIGS } from './usLocal';
 import { calculateUsStateTax } from './usState';
 import {
   InternationalTaxResult,
@@ -165,7 +166,7 @@ export function usChildTaxCredit(
 }
 
 /**
- * Estimates the US federal (and optionally state) tax liability of a resident individual for the
+ * Estimates the US federal (and optionally state and local) tax liability of a resident individual for the
  * 2026 tax year, covering wages, self-employment, investment income, above-the-line adjustments,
  * the standard or itemised deduction, preferential capital gains rates, the child tax credit,
  * payroll taxes and the net investment income tax.
@@ -244,7 +245,24 @@ export function calculateUsTax(input: UsTaxCalculationInput): InternationalTaxRe
       NIIT_RATE,
   );
 
-  const stateResult = input.state ? calculateUsStateTax(grossIncome, input.state) : undefined;
+  const stateResult = input.state
+    ? calculateUsStateTax(grossIncome, input.state, filingStatus)
+    : undefined;
+  const stateTaxableIncome = stateResult?.stateTaxableIncome ?? grossIncome;
+  // A locality left over from another state is ignored rather than taxed on the wrong base.
+  const localTax =
+    input.locality && US_LOCAL_TAX_CONFIGS[input.locality].state === input.state
+      ? calculateUsLocalTax(
+          input.locality,
+          {
+            stateTaxableIncome,
+            earnedIncome: wages + selfEmploymentIncome,
+            grossIncome,
+            stateTax: stateResult?.stateTax ?? 0,
+          },
+          filingStatus,
+        )
+      : round2((stateTaxableIncome * positive(input.localTaxRate)) / 100);
   const totalTaxLiability = round2(
     incomeTax -
       taxCredits +
@@ -252,7 +270,8 @@ export function calculateUsTax(input: UsTaxCalculationInput): InternationalTaxRe
       selfEmploymentTax +
       additionalMedicareTax +
       netInvestmentIncomeTax +
-      (stateResult?.stateTax ?? 0),
+      (stateResult?.stateTax ?? 0) +
+      localTax,
   );
 
   return {
@@ -270,6 +289,7 @@ export function calculateUsTax(input: UsTaxCalculationInput): InternationalTaxRe
           stateTaxableIncome: stateResult.stateTaxableIncome,
         }
       : {}),
+    ...(localTax > 0 ? { localTax } : {}),
     totalTaxLiability,
     effectiveTaxRate: grossIncome > 0 ? (totalTaxLiability / grossIncome) * 100 : 0,
     us: {

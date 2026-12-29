@@ -1,6 +1,54 @@
-import { ItrForm, ItrRecommendation, ItrRecommenderInput } from '../types';
+import {
+  ItrForm,
+  ItrRecommendation,
+  ItrRecommenderInput,
+  TaxBreakdown,
+  TaxCalculationInput,
+} from '../types';
 
 const ITR1_INCOME_LIMIT = 5000000;
+
+/** Derives the form-selection facts from a calculation, so every caller applies the same rules. */
+export function buildItrRecommenderInput(
+  input: TaxCalculationInput,
+  breakdown: TaxBreakdown,
+): ItrRecommenderInput {
+  const business = input.businessIncome;
+  const hasPresumptive =
+    (business?.presumptive?.digitalReceipts ?? 0) > 0 ||
+    (business?.presumptive?.cashReceipts ?? 0) > 0;
+  const hasOtherBusiness = [
+    business?.regularProfitOrLoss,
+    business?.fnoProfitOrLoss,
+    business?.intradayProfitOrLoss,
+  ].some((amount) => Boolean(amount));
+  const gains = input.capitalGains;
+  const esop = input.esopRsu;
+  const hasVda = (input.vda?.gains ?? 0) > 0 || (input.vda?.losses ?? 0) > 0;
+  const vdaGains = breakdown.vda?.tax ? breakdown.vda.taxableGains : 0;
+
+  return {
+    ...input.otherIncomeSources,
+    hasSalaryIncome: breakdown.taxableSalaryIncome > 0,
+    hasSingleHouseProperty: Boolean(input.houseProperty),
+    hasCapitalGains:
+      hasVda ||
+      Object.values(gains ?? {}).some((amount) => (amount ?? 0) > 0) ||
+      (esop?.shortTermGain ?? 0) > 0 ||
+      (esop?.longTermGain ?? 0) > 0,
+    hasBusinessOrProfessionIncome: hasPresumptive || hasOtherBusiness,
+    isPresumptiveTaxationScheme: hasPresumptive && !hasOtherBusiness,
+    hasForeignAssetsOrIncome:
+      (input.foreignIncome?.length ?? 0) > 0 || (input.foreignAssets?.length ?? 0) > 0,
+    hasLossesToCarryForward:
+      (input.broughtForwardLosses?.length ?? 0) > 0 ||
+      (breakdown.losses?.carryForward.length ?? 0) > 0,
+    isHuf: input.taxpayerType === 'huf',
+    isResidentIndividual: (input.residency ?? 'resident') === 'resident',
+    totalIncome: breakdown.taxableIncome + breakdown.capitalGains.totalCapitalGainsIncome -
+      breakdown.capitalGains.otherSTCGAddedToIncome + vdaGains,
+  };
+}
 
 /**
  * Recommends the applicable Income Tax Return (ITR) form for a resident individual based on a
@@ -28,6 +76,19 @@ export function recommendItrForm(input: ItrRecommenderInput): ItrRecommendation 
       );
       return { recommendedForm: 'ITR-3', reasons };
     }
+    if (
+      !isResident ||
+      input.hasForeignAssetsOrIncome ||
+      input.isCompanyDirector ||
+      input.hasUnlistedEquityShares ||
+      input.hasLossesToCarryForward ||
+      totalIncome > ITR1_INCOME_LIMIT
+    ) {
+      reasons.push(
+        'ITR-4 is not available to non-residents or RNOR, company directors, holders of unlisted shares, or those with foreign assets/income, losses to carry forward or income above ₹50,00,000; ITR-3 is required.',
+      );
+      return { recommendedForm: 'ITR-3', reasons };
+    }
     return { recommendedForm: 'ITR-4', reasons };
   }
 
@@ -40,6 +101,16 @@ export function recommendItrForm(input: ItrRecommenderInput): ItrRecommendation 
     reasons.push(
       'Non-residents, company directors, holders of unlisted equity shares, or those with foreign assets/income must file ITR-2.',
     );
+    return { recommendedForm: 'ITR-2', reasons };
+  }
+
+  if (input.isHuf) {
+    reasons.push('A Hindu Undivided Family without business income files ITR-2.');
+    return { recommendedForm: 'ITR-2', reasons };
+  }
+
+  if (input.hasLossesToCarryForward) {
+    reasons.push('Brought-forward losses or losses to carry forward require ITR-2.');
     return { recommendedForm: 'ITR-2', reasons };
   }
 
