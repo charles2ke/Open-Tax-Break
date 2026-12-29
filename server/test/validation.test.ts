@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   ValidationError,
   validateCountryTaxComparisonInput,
+  validateInternationalTaxCalculationInput,
   validateItrTaxpayerDetails,
+  validateTaxCalculationInput,
   validateTaxesPaidBreakdown,
 } from '../src/validation';
 
@@ -123,5 +125,58 @@ describe('validateCountryTaxComparisonInput', () => {
     ]) {
       expect(() => validateCountryTaxComparisonInput(body)).toThrow(ValidationError);
     }
+  });
+});
+
+describe('validateTaxCalculationInput investor and residency fields', () => {
+  const base = { assessmentYear: 'FY2025-26', ageCategory: 'below60' };
+
+  it('accepts signed trading results and foreign entries', () => {
+    const input = {
+      ...base,
+      residency: 'rnor',
+      businessIncome: { fnoProfitOrLoss: -50000 },
+      vda: { gains: 1000 },
+      broughtForwardLosses: [{ incurredIn: 'FY2023-24', kind: 'business', amount: 10 }],
+      foreignIncome: [{ country: 'US', head: 'dividend', amount: 100, taxPaid: 25 }],
+      foreignAssets: [{ country: 'US', kind: 'esopRsu', description: 'Employer shares' }],
+    };
+    expect(validateTaxCalculationInput(input)).toEqual(input);
+  });
+
+  it.each([
+    { residency: 'tourist' },
+    { businessIncome: { fnoProfitOrLoss: Number.NaN } },
+    { businessIncome: { presumptive: { scheme: '44AE' } } },
+    { vda: { gains: -1 } },
+    { capitalGains: { shortTermLoss: -1 } },
+    { broughtForwardLosses: [{ incurredIn: '2023', kind: 'business', amount: 10 }] },
+    { foreignIncome: [{ country: 'US', head: 'salary' }] },
+    { foreignAssets: 'none' },
+    { foreignAssets: [undefined] },
+  ])('rejects %j', (fields) => {
+    expect(() => validateTaxCalculationInput({ ...base, ...fields })).toThrow(ValidationError);
+  });
+});
+
+describe('validateInternationalTaxCalculationInput country fields', () => {
+  it.each([
+    { country: 'uk', marriageAllowance: 'both' },
+    { country: 'uk', scottishTaxpayer: 'yes' },
+    { country: 'uk', selfEmploymentIncome: -1 },
+    { country: 'ireland', reducedUsc: 1 },
+    { country: 'us', state: 'CA', locality: 'NY-NYC' },
+    { country: 'us', locality: 'NY-NYC' },
+    { country: 'us', localTaxRate: 50 },
+    { country: 'us', filingStatus: 'other' },
+  ])('rejects %j', (fields) => {
+    expect(() =>
+      validateInternationalTaxCalculationInput({ annualIncome: 50000, ...fields }),
+    ).toThrow(ValidationError);
+  });
+
+  it('accepts a listed locality', () => {
+    const input = { country: 'us', annualIncome: 50000, state: 'NY', locality: 'NY-NYC' };
+    expect(validateInternationalTaxCalculationInput(input)).toEqual(input);
   });
 });

@@ -1,6 +1,16 @@
 import crypto from 'crypto';
-import { Router } from 'express';
-import { AUTH_COOKIE_MAX_AGE_MS, AUTH_COOKIE_NAME, signAuthToken } from '../auth/jwt';
+import { Response, Router } from 'express';
+import { consumeEmailToken } from '../auth/emailTokens';
+import {
+  AUTH_COOKIE_MAX_AGE_MS,
+  AUTH_COOKIE_NAME,
+  MFA_COOKIE_MAX_AGE_MS,
+  MFA_COOKIE_NAME,
+  signAuthToken,
+  signMfaToken,
+  verifyMfaToken,
+} from '../auth/jwt';
+import { beginMfaSetup, disableMfa, enableMfa, MfaError, verifyMfaCode } from '../auth/mfa';
 import { requireAuth } from '../auth/middleware';
 import { hashPassword, verifyPassword } from '../auth/password';
 import {
@@ -8,8 +18,13 @@ import {
   createUser,
   findOrCreateOAuthUser,
   findUserByEmail,
+  findUserById,
+  markEmailVerified,
+  resetPassword,
   toPublicUser,
+  UserRecord,
 } from '../auth/userRepository';
+import { isEmailConfigured, sendAccountEmail } from '../services/accountEmails';
 import {
   OAuthError,
   buildAuthorizationUrl,
@@ -31,6 +46,56 @@ function isProduction(): boolean {
   return process.env.NODE_ENV === 'production';
 }
 
+const EMAIL_NOT_CONFIGURED =
+  'Email delivery is not configured on this server, so no link was sent. Ask the administrator ' +
+  'to set MAIL_PROVIDER.';
+
+function assertPassword(password: unknown): asserts password is string {
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+    throw new ValidationError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+  }
+}
+
+function readCode(body: unknown): string {
+  const code = (body as { code?: unknown } | undefined)?.code;
+  if (typeof code !== 'string' || !code || code.length > 64) {
+    throw new ValidationError('code is required');
+  }
+  return code;
+}
+
+function startSession(res: Response, user: UserRecord): void {
+  const token = signAuthToken({
+    userId: user.id,
+    email: user.email,
+    role: user.role,
+    tokenVersion: user.token_version,
+  });
+  res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions());
+}
+
+function startMfaStep(res: Response, user: UserRecord): void {
+  res.cookie(MFA_COOKIE_NAME, signMfaToken(user.id, user.token_version), {
+    ...authCookieOptions(),
+    maxAge: MFA_COOKIE_MAX_AGE_MS,
+  });
+}
+
+function findPendingMfaUser(token: unknown): UserRecord | undefined {
+  if (typeof token !== 'string') return undefined;
+  try {
+    const payload = verifyMfaToken(token);
+    const user = findUserById(payload.userId);
+    return user?.mfa_enabled && user.token_version === payload.tokenVersion ? user : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function currentUser(id: number): UserRecord {
+  return findUserById(id) as UserRecord;
+}
+
 export const authRouter = Router();
 
 authRouter.post('/signup', async (req, res, next) => {
@@ -39,9 +104,7 @@ authRouter.post('/signup', async (req, res, next) => {
     if (typeof email !== 'string' || !isValidEmail(email)) {
       throw new ValidationError('A valid email address is required');
     }
-    if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
-      throw new ValidationError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
-    }
+    assertPassword(password);
     if (findUserByEmail(email)) {
       throw new ValidationError('An account with this email already exists');
     }
@@ -51,14 +114,9 @@ authRouter.post('/signup', async (req, res, next) => {
     const role = countUsers() === 0 ? 'admin' : 'user';
     const passwordHash = await hashPassword(password);
     const user = createUser(email, passwordHash, role);
+    sendAccountEmail(user, 'verifyEmail');
 
-    const token = signAuthToken({ userId: user.id, email: user.email, role: user.role });
-    res.cookie(AUTH_COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isProduction(),
-      maxAge: AUTH_COOKIE_MAX_AGE_MS,
-    });
+    startSession(res, user);
     res.status(201).json({ user: toPublicUser(user) });
   } catch (err) {
     next(err);
@@ -77,14 +135,117 @@ authRouter.post('/login', async (req, res, next) => {
       throw new ValidationError('Invalid email or password');
     }
 
-    const token = signAuthToken({ userId: user.id, email: user.email, role: user.role });
-    res.cookie(AUTH_COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isProduction(),
-      maxAge: AUTH_COOKIE_MAX_AGE_MS,
-    });
+    if (user.mfa_enabled) {
+      startMfaStep(res, user);
+      res.json({ mfaRequired: true });
+      return;
+    }
+    startSession(res, user);
     res.json({ user: toPublicUser(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** Second sign-in step, after a password or OAuth sign-in to an account with two-factor on. */
+authRouter.post('/mfa/verify', (req, res, next) => {
+  try {
+    const user = findPendingMfaUser(req.cookies?.[MFA_COOKIE_NAME]);
+    if (!user) throw new MfaError('Your sign-in has expired. Please start again.', 401);
+    verifyMfaCode(user, readCode(req.body));
+    res.clearCookie(MFA_COOKIE_NAME);
+    startSession(res, user);
+    res.json({ user: toPublicUser(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/mfa/setup', requireAuth, (req, res, next) => {
+  try {
+    res.json(beginMfaSetup(currentUser(req.user!.id)));
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/mfa/enable', requireAuth, (req, res, next) => {
+  try {
+    const recoveryCodes = enableMfa(currentUser(req.user!.id), readCode(req.body));
+    // Enabling ends the other sessions, so this one needs a new cookie.
+    const user = currentUser(req.user!.id);
+    startSession(res, user);
+    res.json({ user: toPublicUser(user), recoveryCodes });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/mfa/disable', requireAuth, (req, res, next) => {
+  try {
+    disableMfa(currentUser(req.user!.id), readCode(req.body));
+    res.json({ user: toPublicUser(currentUser(req.user!.id)) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/verify-email', (req, res, next) => {
+  try {
+    const userId = consumeEmailToken(req.body?.token, 'verifyEmail');
+    if (userId === undefined) {
+      throw new ValidationError('This confirmation link is invalid or has expired.');
+    }
+    markEmailVerified(userId);
+    res.json({ message: 'Your email address is confirmed.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/resend-verification', requireAuth, (req, res) => {
+  if (req.user!.emailVerified) {
+    res.json({ message: 'Your email address is already confirmed.' });
+    return;
+  }
+  sendAccountEmail(req.user!, 'verifyEmail');
+  res.json({
+    message: isEmailConfigured() ? 'Check your inbox for the link.' : EMAIL_NOT_CONFIGURED,
+  });
+});
+
+/** Answers the same way for unknown addresses, so it cannot be used to find accounts. */
+authRouter.post('/forgot-password', (req, res, next) => {
+  try {
+    const email = req.body?.email;
+    if (typeof email !== 'string' || !isValidEmail(email)) {
+      throw new ValidationError('A valid email address is required');
+    }
+    const user = findUserByEmail(email);
+    if (user) sendAccountEmail(user, 'resetPassword');
+    res.json({
+      message: isEmailConfigured()
+        ? 'If an account uses this address, a reset link is on its way.'
+        : EMAIL_NOT_CONFIGURED,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/reset-password', async (req, res, next) => {
+  try {
+    const { token, password } = req.body ?? {};
+    // Checked before the token is consumed, so a weak password does not waste the link.
+    assertPassword(password);
+    const passwordHash = await hashPassword(password);
+    const userId = consumeEmailToken(token, 'resetPassword');
+    if (userId === undefined) {
+      throw new ValidationError('This reset link is invalid or has expired.');
+    }
+    resetPassword(userId, passwordHash);
+    res.clearCookie(AUTH_COOKIE_NAME);
+    res.json({ message: 'Your password has been changed. You can now log in.' });
   } catch (err) {
     next(err);
   }
@@ -170,9 +331,14 @@ authRouter.get('/oauth/:provider/callback', async (req, res, next) => {
       unusablePasswordHash,
     );
 
-    const token = signAuthToken({ userId: user.id, email: user.email, role: user.role });
-    res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions());
-    res.redirect(process.env.OAUTH_SUCCESS_REDIRECT_URL ?? '/');
+    const successUrl = process.env.OAUTH_SUCCESS_REDIRECT_URL ?? '/';
+    if (user.mfa_enabled) {
+      startMfaStep(res, user);
+      res.redirect(`${successUrl}#mfa`);
+      return;
+    }
+    startSession(res, user);
+    res.redirect(successUrl);
   } catch (err) {
     next(err);
   }

@@ -54,6 +54,11 @@ export class ConsoleMailProvider implements MailProvider {
       `[integrations] email (not sent, MAIL_PROVIDER is not configured): "${message.subject}" ` +
         `with ${message.attachments?.length ?? 0} attachment(s)`,
     );
+    // Development aid: account links cannot be followed without the message text.
+    if (process.env.MAIL_LOG_BODY === 'true' && process.env.NODE_ENV !== 'production') {
+      // eslint-disable-next-line no-console
+      console.info(message.text);
+    }
     return {
       delivered: false,
       provider: this.name,

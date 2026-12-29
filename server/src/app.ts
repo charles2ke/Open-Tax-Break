@@ -89,6 +89,8 @@ const globalRateLimiter = rateLimit({
 const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
+  // Every page load reads these two; counting them would use up the sign-in attempts.
+  skip: (req) => req.method === 'GET' && ['/me', '/oauth/providers'].includes(req.path),
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts. Please try again later.' },
@@ -102,7 +104,7 @@ const apiRateLimiter = rateLimit({
   message: { error: 'Too many requests. Please try again later.' },
 });
 
-const INTEGRATION_ERROR_NAMES = new Set(['EFilingError', 'OAuthError', 'MailError']);
+const INTEGRATION_ERROR_NAMES = new Set(['EFilingError', 'OAuthError', 'MailError', 'MfaError']);
 
 function isIntegrationError(err: Error): err is Error & { status: number } {
   const status = (err as { status?: unknown }).status;
@@ -198,6 +200,7 @@ export function createApp() {
       input.totalTaxLiability,
       input.taxAlreadyPaid,
       input.assessmentYear,
+      input.isPresumptive,
     );
     return res.json(result);
   });

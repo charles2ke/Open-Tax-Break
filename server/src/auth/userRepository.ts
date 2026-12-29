@@ -9,6 +9,16 @@ export interface UserRecord {
   oauth_provider: string | null;
   /** Stable account identifier at the OAuth provider. */
   oauth_subject: string | null;
+  /** 1 once the user has proved they own the email address. */
+  email_verified: number;
+  /** Increased to end every existing session. */
+  token_version: number;
+  mfa_enabled: number;
+  mfa_secret: string | null;
+  mfa_last_step: number;
+  mfa_recovery_codes: string | null;
+  mfa_failed_attempts: number;
+  mfa_locked_until: number | null;
   created_at: string;
 }
 
@@ -16,10 +26,32 @@ export interface PublicUser {
   id: number;
   email: string;
   role: 'user' | 'admin';
+  emailVerified: boolean;
+  mfaEnabled: boolean;
 }
 
 export function toPublicUser(user: UserRecord): PublicUser {
-  return { id: user.id, email: user.email, role: user.role };
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    emailVerified: Boolean(user.email_verified),
+    mfaEnabled: Boolean(user.mfa_enabled),
+  };
+}
+
+export function markEmailVerified(id: number): void {
+  getDb().prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(id);
+}
+
+/** Sets a new password after an emailed reset, which also proves the address and ends sessions. */
+export function resetPassword(id: number, passwordHash: string): void {
+  getDb()
+    .prepare(
+      `UPDATE users SET password_hash = ?, email_verified = 1, token_version = token_version + 1
+       WHERE id = ?`,
+    )
+    .run(passwordHash, id);
 }
 
 export function findUserByEmail(email: string): UserRecord | undefined {
@@ -42,6 +74,9 @@ export function createUser(email: string, passwordHash: string, role: 'user' | '
 /**
  * Finds the account for an OAuth sign-in, linking the provider to an existing account with the
  * same (provider-verified) email address, and creating the account on first sign-in.
+ *
+ * When the existing account never verified that address, whoever created it may not own the
+ * mailbox, so its password, sessions and second factor are cleared before linking.
  */
 export function findOrCreateOAuthUser(
   provider: string,
@@ -57,6 +92,12 @@ export function findOrCreateOAuthUser(
 
   const existingByEmail = findUserByEmail(email);
   if (existingByEmail) {
+    if (!existingByEmail.email_verified) {
+      db.prepare(
+        `UPDATE users SET password_hash = ?, email_verified = 1, mfa_enabled = 0, mfa_secret = NULL,
+           mfa_recovery_codes = NULL, token_version = token_version + 1 WHERE id = ?`,
+      ).run(unusablePasswordHash, existingByEmail.id);
+    }
     db.prepare('UPDATE users SET oauth_provider = ?, oauth_subject = ? WHERE id = ?').run(
       provider,
       subject,
@@ -68,8 +109,8 @@ export function findOrCreateOAuthUser(
   const role = countUsers() === 0 ? 'admin' : 'user';
   const result = db
     .prepare(
-      `INSERT INTO users (email, password_hash, role, oauth_provider, oauth_subject)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO users (email, password_hash, role, oauth_provider, oauth_subject, email_verified)
+       VALUES (?, ?, ?, ?, ?, 1)`,
     )
     .run(email.toLowerCase(), unusablePasswordHash, role, provider, subject);
   return findUserById(Number(result.lastInsertRowid)) as UserRecord;

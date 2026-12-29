@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import type { ItrForm, RegimeComparisonResult, TaxCalculationInput } from '@tax-break/tax-engine';
-import { generateItrJson, ItrJsonError, recommendItrForm } from '@tax-break/tax-engine';
+import {
+  buildItrRecommenderInput,
+  generateItrJson,
+  ItrJsonError,
+  recommendItrForm,
+} from '@tax-break/tax-engine';
 import { requireAuth } from '../auth/middleware';
 import {
   createTaxReturn,
@@ -15,7 +20,8 @@ import {
   streamTaxReturnPdf,
 } from '../services/export';
 import { EFilingError, getEFilingProvider, getEFilingProviderByName } from '../services/efilingProvider';
-import { getMailProvider } from '../services/mailProvider';
+import { isEmailConfigured } from '../services/accountEmails';
+import { getMailProvider, MailError } from '../services/mailProvider';
 import { ValidationError, validateItrTaxpayerDetails, validateTaxesPaidBreakdown } from '../validation';
 
 export const taxReturnsRouter = Router();
@@ -119,14 +125,9 @@ taxReturnsRouter.post('/:id/efile', async (req, res, next) => {
     let itrForm: ItrForm | undefined;
     let itrJson: Record<string, unknown> | undefined;
     if (taxpayer) {
-      itrForm = recommendItrForm({
-        ...(input.otherIncomeSources ?? {}),
-        hasSalaryIncome: Boolean(input.salary),
-        hasSingleHouseProperty: Boolean(input.houseProperty),
-        hasCapitalGains: hasCapitalGains(input),
-        totalIncome: result[result.recommendedRegime].grossTotalIncome,
-        isResidentIndividual: true,
-      }).recommendedForm;
+      itrForm = recommendItrForm(
+        buildItrRecommenderInput(input, result[result.recommendedRegime]),
+      ).recommendedForm;
       try {
         itrJson = generateItrJson({
           form: itrForm,
@@ -204,6 +205,10 @@ taxReturnsRouter.post('/:id/email', async (req, res, next) => {
       res.status(404).json({ error: 'Tax return not found' });
       return;
     }
+    // An unconfirmed address may belong to someone else, so no financial data is sent to it.
+    if (isEmailConfigured() && !req.user!.emailVerified) {
+      throw new MailError('Confirm your email address before emailing a calculation.', 403);
+    }
     const pdf = await renderTaxReturnPdfBuffer(record);
     const result = await getMailProvider().send({
       to: req.user!.email,
@@ -224,17 +229,6 @@ taxReturnsRouter.post('/:id/email', async (req, res, next) => {
     next(err);
   }
 });
-
-function hasCapitalGains(input: TaxCalculationInput): boolean {
-  const gains = input.capitalGains;
-  if (!gains) return false;
-  return Boolean(
-    (gains.equitySTCG ?? 0) ||
-      (gains.equityLTCG ?? 0) ||
-      (gains.otherSTCG ?? 0) ||
-      (gains.otherLTCG ?? 0),
-  );
-}
 
 function serializeTaxReturn(record: ReturnType<typeof getTaxReturnById>) {
   if (!record) return record;
