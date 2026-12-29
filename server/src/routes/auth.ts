@@ -76,7 +76,9 @@ function startSession(res: Response, user: UserRecord): void {
 
 function startMfaStep(res: Response, user: UserRecord): void {
   res.cookie(MFA_COOKIE_NAME, signMfaToken(user.id, user.token_version), {
-    ...authCookieOptions(),
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isProduction(),
     maxAge: MFA_COOKIE_MAX_AGE_MS,
   });
 }
