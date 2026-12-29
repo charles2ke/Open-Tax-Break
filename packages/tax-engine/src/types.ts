@@ -959,6 +959,7 @@ export interface TaxBreakdown {
   taxAfterRebate: number;
   surcharge: number;
   marginalRelief: number;
+  /** Health and education cess on all of the tax, including capital gains and crypto tax. */
   cess: number;
   capitalGains: CapitalGainsBreakdown;
   totalTaxLiability: number;

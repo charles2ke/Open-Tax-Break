@@ -136,8 +136,7 @@ export function reconcile(
       'capitalGains',
       0,
       ais.totals.securitiesSale,
-      Object.values(input.capitalGains ?? {}).some((amount) => (amount ?? 0) > 0) ||
-        Boolean(business?.fnoProfitOrLoss || business?.intradayProfitOrLoss),
+      Object.values(input.capitalGains ?? {}).some((amount) => (amount ?? 0) > 0),
       'AIS reports sales of securities, but no capital gain or loss is entered.',
     );
   }

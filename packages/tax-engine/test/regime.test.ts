@@ -211,6 +211,28 @@ describe('calculateTaxForRegime', () => {
     expect(withResult.totalTaxLiability).toBeGreaterThan(baseResult.totalTaxLiability);
   });
 
+  it('reports cess on every kind of tax, so the parts add up to the total', () => {
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        otherIncome: { otherInterest: 2000000 },
+        capitalGains: { equityLTCG: 225000 },
+        vda: { gains: 80000 },
+      },
+      'new',
+    );
+
+    const tax =
+      result.taxAfterRebate +
+      result.surcharge +
+      result.capitalGains.totalCapitalGainsTax +
+      result.vda!.tax;
+    expect(result.vda!.tax).toBe(24000);
+    expect(result.cess).toBeCloseTo(tax * 0.04);
+    expect(result.totalTaxLiability).toBe(Math.round(tax + result.cess));
+  });
+
   it('adds other STCG to gross total income and taxes it at slab rates', () => {
     const withCapitalGains: TaxCalculationInput = {
       assessmentYear: 'FY2025-26',

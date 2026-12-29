@@ -5,7 +5,7 @@ import type {
   UsState,
   UsTaxCalculationInput,
 } from '@tax-break/tax-engine';
-import { listUsLocalities, listUsStates } from '@tax-break/tax-engine';
+import { listUsLocalities, listUsStates, US_STATE_TAX_CONFIGS } from '@tax-break/tax-engine';
 import { CapitalGainsStatementUpload } from './CapitalGainsStatementUpload';
 import { NumberField } from './NumberField';
 
@@ -158,6 +158,11 @@ export function UsSection({ form, onChange, step }: Props) {
               <span className="mt-1 block text-xs text-slate-500">
                 State income tax uses the 2026 brackets for your filing status.
               </span>
+              {form.state && US_STATE_TAX_CONFIGS[form.state].note && (
+                <span className="mt-1 block text-xs text-amber-700">
+                  {US_STATE_TAX_CONFIGS[form.state].note}
+                </span>
+              )}
             </label>
             {localities.length > 0 && (
               <label className="block">

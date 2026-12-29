@@ -25,7 +25,7 @@ const ROWS: Array<[label: string, value: (breakdown: TaxBreakdown) => number]> =
   ['Capital gains', (b) => b.capitalGains.totalCapitalGainsIncome],
   ['Crypto gains', (b) => b.vda?.taxableGains ?? 0],
   ['Foreign income taxed in India', (b) => b.foreign?.taxableForeignIncome ?? 0],
-  ['Gross total income', (b) => b.grossTotalIncome],
+  ['Gross total income (taxed at slab rates)', (b) => b.grossTotalIncome],
   ['Total deductions', (b) => b.totalDeductions],
   ['Taxable income', (b) => b.taxableIncome],
   ['Tax after rebate', (b) => b.taxAfterRebate],
@@ -33,7 +33,7 @@ const ROWS: Array<[label: string, value: (breakdown: TaxBreakdown) => number]> =
   ['Capital gains tax', (b) => b.capitalGains.totalCapitalGainsTax],
   ['Crypto tax', (b) => b.vda?.tax ?? 0],
   ['Cess', (b) => b.cess],
-  ['Foreign tax credit', (b) => b.foreign?.foreignTaxCredit ?? 0],
+  ['Less: foreign tax credit', (b) => b.foreign?.foreignTaxCredit ?? 0],
   ['Total tax', (b) => b.totalTaxLiability],
 ];
 

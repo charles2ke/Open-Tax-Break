@@ -206,24 +206,23 @@ export function calculateTaxForRegime(
   );
 
   const taxPlusSurcharge = taxAfterRebate + surcharge;
-  const cess = taxPlusSurcharge * regimeConfig.cessRate;
+  const slabCess = taxPlusSurcharge * regimeConfig.cessRate;
 
   // Capital gains taxed under Sections 111A/112/112A are taxed at flat/special rates outside
   // the slab computation above; they are still subject to health & education cess.
-  const capitalGainsCess = capitalGains.totalCapitalGainsTax * regimeConfig.cessRate;
-  const capitalGainsTaxWithCess = capitalGains.totalCapitalGainsTax + capitalGainsCess;
+  const capitalGainsTax = capitalGains.totalCapitalGainsTax;
 
   // Section 115BBH tax sits outside the slabs too: no deduction, rebate or set-off reduces it.
   const vdaTax = vdaIsSpecial ? vda.tax : 0;
-  const vdaTaxWithCess = vdaTax * (1 + regimeConfig.cessRate);
+  const cess = slabCess + (capitalGainsTax + vdaTax) * regimeConfig.cessRate;
   const foreignTaxCredit = calculateForeignTaxCredit(
     foreignIncome,
-    taxPlusSurcharge + cess,
+    taxPlusSurcharge + slabCess,
     taxableIncome,
   );
 
   const totalTaxLiability = Math.round(
-    taxPlusSurcharge + cess + capitalGainsTaxWithCess + vdaTaxWithCess - foreignTaxCredit,
+    taxPlusSurcharge + capitalGainsTax + vdaTax + cess - foreignTaxCredit,
   );
 
   const effectiveTaxRate = grossTotalIncome > 0 ? (totalTaxLiability / grossTotalIncome) * 100 : 0;

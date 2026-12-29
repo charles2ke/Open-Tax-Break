@@ -7,6 +7,19 @@ function formatCurrency(value: number): string {
   return `Rs. ${Math.round(value).toLocaleString('en-IN')}`;
 }
 
+/** Tax charged or credited outside the slabs. Returns saved by earlier versions lack some of these. */
+function separateTaxRows(breakdown: {
+  capitalGains?: { totalCapitalGainsTax?: number };
+  vda?: { tax?: number };
+  foreign?: { foreignTaxCredit?: number };
+}): Array<[string, number]> {
+  return [
+    ['Capital Gains Tax', breakdown.capitalGains?.totalCapitalGainsTax ?? 0],
+    ['Crypto Tax (30%)', breakdown.vda?.tax ?? 0],
+    ['Foreign Tax Credit (subtracted)', breakdown.foreign?.foreignTaxCredit ?? 0],
+  ];
+}
+
 /** Builds the PDF summary document for a saved tax return. The caller must call `doc.end()`. */
 function buildTaxReturnPdf(record: TaxReturnRecord): PDFKit.PDFDocument {
   const result = JSON.parse(record.result_json);
@@ -27,6 +40,9 @@ function buildTaxReturnPdf(record: TaxReturnRecord): PDFKit.PDFDocument {
       doc.text(`Gross Total Income: ${formatCurrency(breakdown.grossTotalIncome)}`);
       doc.text(`Total Deductions: ${formatCurrency(breakdown.totalDeductions)}`);
       doc.text(`Taxable Income: ${formatCurrency(breakdown.taxableIncome)}`);
+      for (const [label, amount] of separateTaxRows(breakdown)) {
+        if (amount) doc.text(`${label}: ${formatCurrency(amount)}`);
+      }
       doc.text(`Total Tax Liability: ${formatCurrency(breakdown.totalTaxLiability)}`);
       doc.text(`Effective Tax Rate: ${breakdown.effectiveTaxRate.toFixed(2)}%`);
       doc.moveDown();
@@ -102,6 +118,12 @@ export async function streamTaxReturnExcel(res: Response, record: TaxReturnRecor
       ['Total Tax Liability', 'totalTaxLiability'],
     ];
     for (const [label, key] of rows) {
+      if (key === 'cess') {
+        const newRows = separateTaxRows(result.new);
+        separateTaxRows(result.old).forEach(([separateLabel, amount], index) => {
+          sheet.addRow({ field: separateLabel, old: amount, new: newRows[index][1] });
+        });
+      }
       sheet.addRow({ field: label, old: result.old[key], new: result.new[key] });
     }
     sheet.addRow({});

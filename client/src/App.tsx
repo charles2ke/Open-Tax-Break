@@ -73,14 +73,14 @@ function UnverifiedEmailBanner() {
       role="status"
       className="flex flex-wrap items-center justify-center gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 print:hidden"
     >
-      <span>{message ?? `Confirm ${user.email} using the link we emailed you.`}</span>
+      <span>{message ?? `${user.email} is not confirmed yet. Open the link in the confirmation email.`}</span>
       <button
         type="button"
         onClick={() => void resend()}
         disabled={isSending}
         className="font-semibold underline disabled:opacity-60"
       >
-        Send a new link
+        Send a new email
       </button>
     </div>
   );

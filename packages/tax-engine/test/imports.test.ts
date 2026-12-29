@@ -137,6 +137,8 @@ describe('reconcile', () => {
       salary: { ...matching.salary!, specialAllowance: 1500000 },
       otherIncome: { savingsInterest: 12500, otherInterest: 0, dividendIncome: 0 },
       capitalGains: undefined,
+      // Derivatives are not securities sales, so they must not silence the capital gains warning.
+      businessIncome: { fnoProfitOrLoss: -45000 },
       vda: undefined,
       taxAlreadyPaid: 250000,
     };

@@ -37,6 +37,11 @@ export function PensionWhatIf({ input, currency }: Props) {
             : 'This would not lower your tax. You may have reached a contribution limit or owe no income tax.'}
         </p>
       )}
+      {input.country === 'us' && input.state && (
+        <p className="mt-1 text-xs text-slate-500">
+          State and local savings are not included: those estimates are based on gross income.
+        </p>
+      )}
     </section>
   );
 }
