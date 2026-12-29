@@ -1,0 +1,315 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { describe, expect, it } from 'vitest';
+import {
+  AisParseError,
+  Form16ParseError,
+  calculateAdvanceTax,
+  calculateMarginalRates,
+  compareRegimes,
+  estimatePensionSaving,
+  generateAdvanceTaxCalendar,
+  listCapitalGainsFormats,
+  parseAis,
+  parseCapitalGainsStatement,
+  parseForm16Text,
+  parseForm26AS,
+  planContributions,
+  reconcile,
+  registerCapitalGainsFormat,
+  runPreFilingChecks,
+  toCapitalGainsInput,
+} from '../src';
+import type { TaxCalculationInput } from '../src';
+
+const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8');
+
+const FORM_26AS = [
+  '1^ACME TECHNOLOGIES PVT LTD^192^30-Jun-2025^1800000.00^160000.00^160000.00',
+  '2^EXAMPLE BANK LTD^194A^31-Dec-2025^60000.00^6000.00^6000.00',
+  '3^COINX INDIA PVT LTD^194S^31-Jan-2026^500000.00^5000.00^5000.00',
+].join('\n');
+
+/** A return that agrees with every sample statement. */
+const matching: TaxCalculationInput = {
+  assessmentYear: 'FY2025-26',
+  ageCategory: 'below60',
+  salary: {
+    basic: 0,
+    hraReceived: 0,
+    rentPaid: 0,
+    cityType: 'metro',
+    lta: 0,
+    specialAllowance: 1800000,
+  },
+  otherIncome: { savingsInterest: 12500, otherInterest: 60000, dividendIncome: 15000 },
+  capitalGains: { equitySTCG: 40000 },
+  vda: { gains: 100000, saleConsideration: 500000, tdsDeducted: 5000 },
+  taxAlreadyPaid: 171000,
+};
+
+describe('parseAis', () => {
+  it('reads the sample CSV into category totals', () => {
+    const summary = parseAis(fixture('ais-sample.csv'));
+    expect(summary.totals).toMatchObject({
+      salary: 1800000,
+      savingsInterest: 12500,
+      // The deposit interest is reported by TDS and SFT but counted once.
+      otherInterest: 60000,
+      // The value accepted by the taxpayer wins over the reported one.
+      dividend: 15000,
+      vda: 500000,
+      securitiesSale: 240000,
+    });
+    expect(summary.taxDeducted).toBe(171000);
+    expect(summary.vdaTaxDeducted).toBe(5000);
+    expect(summary.warnings).toHaveLength(2);
+  });
+
+  it('reads decrypted JSON without counting nested details twice', () => {
+    const summary = parseAis(
+      JSON.stringify({
+        tis: [
+          {
+            informationCategory: 'Dividend',
+            processedValue: 8000,
+            details: [{ informationCategory: 'Dividend', reportedValue: 8000 }],
+          },
+          { informationCategory: 'Salary', processedValue: '9,00,000', tdsDeducted: '45,000' },
+        ],
+      }),
+    );
+    expect(summary.totals.dividend).toBe(8000);
+    expect(summary.totals.salary).toBe(900000);
+    expect(summary.taxDeducted).toBe(45000);
+  });
+
+  it('rejects encrypted or unrelated files', () => {
+    expect(() => parseAis('{"not json')).toThrow(AisParseError);
+    expect(() => parseAis('q83hf92hf==')).toThrow(AisParseError);
+  });
+});
+
+describe('parseForm16Text', () => {
+  it('reads salary, deductions and TDS from the sample', () => {
+    const summary = parseForm16Text(fixture('form16-sample.txt'));
+    expect(summary).toMatchObject({
+      financialYear: 'FY2025-26',
+      salary: 1750000,
+      perquisites: 50000,
+      profitsInLieu: 0,
+      grossSalary: 1800000,
+      hraExemption: 120000,
+      taxDeducted: 160000,
+      deductions: {
+        section80C: 150000,
+        section80CCD1B: 50000,
+        section80D: 22000,
+        section80E: 0,
+        section80G: 5000,
+      },
+    });
+  });
+
+  it('rejects text without Part B', () => {
+    expect(() => parseForm16Text('Some other PDF 12345')).toThrow(Form16ParseError);
+  });
+});
+
+describe('reconcile', () => {
+  const sources = {
+    form26as: parseForm26AS(FORM_26AS),
+    ais: parseAis(fixture('ais-sample.csv')),
+    form16: parseForm16Text(fixture('form16-sample.txt')),
+  };
+
+  it('reports nothing serious when the return agrees with the statements', () => {
+    const mismatches = reconcile(matching, sources);
+    expect(mismatches.filter((entry) => entry.severity === 'warning')).toEqual([]);
+    // Savings interest carries no TDS, so Form 26AS shows less interest than was entered.
+    expect(mismatches).toHaveLength(1);
+    expect(mismatches[0]).toMatchObject({ field: 'interest', source: 'Form 26AS' });
+  });
+
+  it('flags every seeded mismatch', () => {
+    const seeded: TaxCalculationInput = {
+      ...matching,
+      salary: { ...matching.salary!, specialAllowance: 1500000 },
+      otherIncome: { savingsInterest: 12500, otherInterest: 0, dividendIncome: 0 },
+      capitalGains: undefined,
+      vda: undefined,
+      taxAlreadyPaid: 250000,
+    };
+    const flagged = reconcile(seeded, sources)
+      .filter((entry) => entry.severity === 'warning')
+      .map((entry) => `${entry.source}:${entry.field}`);
+    expect(flagged.sort()).toEqual(
+      [
+        'Form 26AS:salary',
+        'AIS:salary',
+        'Form 16:salary',
+        'Form 26AS:interest',
+        'AIS:interest',
+        'AIS:dividend',
+        'Form 26AS:vdaConsideration',
+        'AIS:vdaConsideration',
+        'AIS:capitalGains',
+        'Form 26AS:taxPaid',
+      ].sort(),
+    );
+  });
+});
+
+describe('runPreFilingChecks', () => {
+  const ids = (input: TaxCalculationInput) =>
+    runPreFilingChecks(input, compareRegimes(input)).map((issue) => issue.id);
+
+  it('raises limits, crypto TDS and missing Schedule FA', () => {
+    const found = ids({
+      ...matching,
+      deductions: { section80C: 200000 },
+      vda: { gains: 1, losses: 500, saleConsideration: 500000, tdsDeducted: 1000 },
+      businessIncome: { presumptive: { scheme: '44ADA', digitalReceipts: 9000000 } },
+      foreignIncome: [{ country: 'US', head: 'dividend', amount: 1000, taxPaid: 250 }],
+    });
+    expect(found).toEqual(
+      expect.arrayContaining([
+        '80c-cap',
+        'vda-tds',
+        'vda-loss',
+        'presumptive-limit',
+        'form-67',
+        'schedule-fa',
+      ]),
+    );
+  });
+
+  it('has no warnings for a consistent return', () => {
+    expect(
+      runPreFilingChecks(matching, compareRegimes(matching)).filter(
+        (issue) => issue.severity === 'warning',
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('broker format registry', () => {
+  it('reads an F&O and intraday statement as business income', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Contract,Expiry,Segment,Buy Value,Sell Value,Realized P&L',
+        'NIFTY25JUNFUT,26-Jun-2025,Futures,500000,520000,20000',
+        'BANKNIFTY CE,26-Jun-2025,Options,30000,10000,-20500',
+        'INFY,,Intraday,100000,101000,1000',
+      ].join('\n'),
+    );
+    expect(summary.format).toBe('india-fno');
+    expect(summary.trading).toEqual({ fno: -500, intraday: 1000 });
+    expect(summary.india.equitySTCG).toBe(0);
+    expect(summary.warnings).toEqual([]);
+  });
+
+  it('keeps crypto gains and losses apart and totals the TDS', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Coin,Buy Date,Sell Date,Buy Value,Sell Value,TDS (1%)',
+        'BTC,01-04-2025,01-06-2025,100000,150000,1500',
+        'ETH,01-04-2025,01-06-2025,80000,50000,500',
+      ].join('\n'),
+    );
+    expect(summary.format).toBe('india-crypto');
+    expect(summary.vda).toEqual({
+      gains: 50000,
+      losses: 30000,
+      saleConsideration: 200000,
+      tdsDeducted: 2000,
+    });
+  });
+
+  it('reads a mutual fund registrar statement', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Scheme Name,Folio No,Purchase Date,Redemption Date,Purchase Amount,Redemption Amount',
+        'Example Flexi Cap Fund,123/4,01-04-2023,01-06-2025,100000,150000',
+        'Example Gilt Fund,123/5,01-04-2025,01-06-2025,100000,101000',
+      ].join('\n'),
+    );
+    expect(summary.format).toBe('india-mutual-fund');
+    expect(summary.india).toMatchObject({ equityLTCG: 50000, otherSTCG: 1000 });
+  });
+
+  it('treats same-day delivery trades as intraday', () => {
+    const summary = parseCapitalGainsStatement(
+      'Symbol,Buy Date,Sell Date,Buy Value,Sell Value\nINFY,02-06-2025,02-06-2025,100,150',
+    );
+    expect(summary.trading.intraday).toBe(50);
+  });
+
+  it('accepts new formats and refuses duplicates', () => {
+    const definition = {
+      id: 'test-broker',
+      label: 'Test broker',
+      currency: 'INR' as const,
+      dayFirst: true,
+      detect: (headers: string[]) => headers.includes('papier'),
+      columns: [
+        ['security', /^papier$/],
+        ['gain', /^gewinn$/],
+      ] as Array<['security' | 'gain', RegExp]>,
+    };
+    registerCapitalGainsFormat(definition);
+    expect(listCapitalGainsFormats().map((format) => format.id)).toContain('test-broker');
+    expect(parseCapitalGainsStatement('Papier,Gewinn\nABC,250').india.equitySTCG).toBe(250);
+    expect(() => registerCapitalGainsFormat(definition)).toThrow('already registered');
+  });
+
+  it('moves net losses into the loss fields', () => {
+    expect(
+      toCapitalGainsInput({ equitySTCG: -300, equityLTCG: 500, otherSTCG: 50, otherLTCG: -70 }),
+    ).toEqual({
+      equitySTCG: 0,
+      equityLTCG: 500,
+      otherSTCG: 50,
+      otherLTCG: 0,
+      shortTermLoss: 300,
+      longTermLoss: 70,
+    });
+  });
+});
+
+describe('planning tools', () => {
+  it('shows the marginal rate of the next slab', () => {
+    const rates = calculateMarginalRates(matching, 100000, 2);
+    // Taxable income of about 18 lakh sits in the 20% new-regime slab: 20% plus 4% cess.
+    expect(rates[0].newRegimeRate).toBeCloseTo(20.8, 1);
+    expect(rates[0].oldRegimeRate).toBeCloseTo(31.2, 1);
+  });
+
+  it('does not promise a saving while the new regime stays cheaper', () => {
+    const plan = planContributions(matching);
+    const nps = plan.options.find((option) => option.id === 'section80CCD1B');
+    expect(nps?.remaining).toBe(50000);
+    expect(nps?.oldRegimeSaving).toBeCloseTo(15600, -1);
+    expect(plan.regimeAfter).toBe('new');
+    expect(plan.netSaving).toBe(0);
+  });
+
+  it('estimates the saving of extra pension contributions abroad', () => {
+    expect(
+      estimatePensionSaving({ country: 'uk', annualIncome: 40000 }, 1000),
+    ).toBeCloseTo(200, 0);
+    expect(estimatePensionSaving({ country: 'singapore', annualIncome: 40000 }, 1000)).toBeUndefined();
+  });
+
+  it('creates calendar reminders for each instalment', () => {
+    const now = new Date('2025-05-01T10:00:00Z');
+    const calendar = generateAdvanceTaxCalendar(calculateAdvanceTax(100000, 0, 'FY2025-26'), now);
+    expect(calendar?.match(/BEGIN:VEVENT/g)).toHaveLength(4);
+    expect(calendar).toContain('DTSTART;VALUE=DATE:20250615\r\nDTEND;VALUE=DATE:20250616');
+    expect(calendar).toContain('DTSTAMP:20250501T100000Z');
+    const presumptive = calculateAdvanceTax(100000, 0, 'FY2025-26', true);
+    expect(presumptive.installments).toHaveLength(1);
+    expect(presumptive.installments[0].dueDate).toBe('2026-03-15');
+    expect(generateAdvanceTaxCalendar(calculateAdvanceTax(5000, 0, 'FY2025-26'), now)).toBeUndefined();
+  });
+});

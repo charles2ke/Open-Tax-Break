@@ -1,3 +1,6 @@
+import { CapitalGainsInput } from '../types';
+import { normaliseHeader, splitCsvLine, toNumber } from './delimited';
+
 /**
  * Parser for the capital gains / realised profit-and-loss statements that brokers hand out at the
  * end of the year:
@@ -14,13 +17,17 @@
  * any preamble rows before the header are skipped and unrecognised columns are ignored.
  */
 
-export type CapitalGainsStatementFormat = 'india-broker' | 'us-1099b';
+/** Identifier of a registered statement format, e.g. `india-broker` or `us-1099b`. */
+export type CapitalGainsStatementFormat = string;
 
 /** Whether a disposal is taxed as a short-term or long-term capital gain. */
 export type CapitalGainsTerm = 'short' | 'long';
 
-/** Whether the asset sold is listed equity (Sections 111A/112A) or any other capital asset. */
-export type CapitalGainsAssetClass = 'equity' | 'other';
+/**
+ * How the disposal is taxed: listed equity (Sections 111A/112A), any other capital asset, or - for
+ * Indian statements - F&O and intraday trades (business income) and crypto (Section 115BBH).
+ */
+export type CapitalGainsAssetClass = 'equity' | 'other' | 'fno' | 'intraday' | 'vda';
 
 export interface CapitalGainsTrade {
   /** Symbol or security description as printed in the statement. */
@@ -38,6 +45,8 @@ export interface CapitalGainsTrade {
   gain: number;
   term: CapitalGainsTerm;
   assetClass: CapitalGainsAssetClass;
+  /** Tax deducted at source on the sale, when the statement reports it. */
+  tds?: number;
 }
 
 /** Realised gains bucketed the way the Indian capital gains form fields expect them. */
@@ -65,6 +74,10 @@ export interface CapitalGainsStatementSummary {
   trades: CapitalGainsTrade[];
   india: IndiaCapitalGainsTotals;
   us: UsCapitalGainsTotals;
+  /** Net Indian trading results, taxed as business income rather than capital gains. */
+  trading: { fno: number; intraday: number };
+  /** Indian crypto disposals. Gains and losses are kept apart because they cannot be netted. */
+  vda: { gains: number; losses: number; saleConsideration: number; tdsDeducted: number };
   /** Rows that could not be read, or assumptions the parser had to make. */
   warnings: string[];
 }
@@ -81,43 +94,6 @@ const MONTHS: Record<string, number> = {
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
   jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
 };
-
-function splitCsvLine(line: string): string[] {
-  const delimiter = line.includes('\t') ? '\t' : line.includes(';') && !line.includes(',') ? ';' : ',';
-  const cells: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const char = line[i];
-    if (char === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
-        i += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (char === delimiter && !inQuotes) {
-      cells.push(current.trim());
-      current = '';
-    } else {
-      current += char;
-    }
-  }
-  cells.push(current.trim());
-  return cells;
-}
-
-function normaliseHeader(cell: string): string {
-  return cell.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
-function toNumber(cell: string | undefined): number | undefined {
-  if (cell === undefined) return undefined;
-  const cleaned = cell.replace(/[₹$,\s]/g, '').replace(/^\((.*)\)$/, '-$1');
-  if (!cleaned || !/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(cleaned)) return undefined;
-  const parsed = Number(cleaned);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
 
 /**
  * Parses the date formats brokers use. Indian statements write day first (15-04-2024,
@@ -173,9 +149,28 @@ interface ColumnMap {
   gain?: number;
   term?: number;
   assetType?: number;
+  tds?: number;
 }
 
-const COLUMN_PATTERNS: Array<[keyof ColumnMap, RegExp]> = [
+/** Statement column and the pattern its normalised (lower-case, no punctuation) header matches. */
+export type CapitalGainsColumnPattern = [keyof ColumnMap, RegExp];
+
+/** A statement layout the importer can read. */
+export interface CapitalGainsFormatDefinition {
+  id: CapitalGainsStatementFormat;
+  label: string;
+  currency: 'INR' | 'USD';
+  /** Whether numeric dates are written day first (15-04-2024). */
+  dayFirst: boolean;
+  /** Whether the normalised header row belongs to this layout. */
+  detect: (headers: string[]) => boolean;
+  /** Column names specific to this layout, tried before the common ones. */
+  columns?: CapitalGainsColumnPattern[];
+  /** Asset class of rows that do not say otherwise. Defaults to listed equity. */
+  defaultAssetClass?: CapitalGainsAssetClass;
+}
+
+const COLUMN_PATTERNS: CapitalGainsColumnPattern[] = [
   ['security', /^(symbol|scrip|security|stock name|description|name of (the )?(security|share|fund)|instrument)$/],
   ['quantity', /^(quantity|qty|quantity sold|units|shares|no of shares)$/],
   ['buyDate', /(buy|purchase|acquisition|acquired|entry).*(date)|^date (acquired|of (purchase|acquisition))$/],
@@ -187,10 +182,10 @@ const COLUMN_PATTERNS: Array<[keyof ColumnMap, RegExp]> = [
   ['assetType', /^(asset type|instrument type|security type|segment|category|asset class)$/],
 ];
 
-function mapColumns(headers: string[]): ColumnMap {
+function mapColumns(headers: string[], patterns: CapitalGainsColumnPattern[]): ColumnMap {
   const map: ColumnMap = {};
   headers.forEach((header, index) => {
-    for (const [field, pattern] of COLUMN_PATTERNS) {
+    for (const [field, pattern] of patterns) {
       if (map[field] === undefined && pattern.test(header)) {
         map[field] = index;
         return;
@@ -200,12 +195,72 @@ function mapColumns(headers: string[]): ColumnMap {
   return map;
 }
 
-function detectFormat(headers: string[]): CapitalGainsStatementFormat {
-  const joined = headers.join('|');
-  if (/cost or other basis|\bproceeds\b|date acquired|date sold|wash sale/.test(joined)) {
-    return 'us-1099b';
+const hasHeader = (pattern: RegExp) => (headers: string[]) =>
+  headers.some((header) => pattern.test(header));
+
+/** Known layouts, most specific first; `india-broker` accepts any remaining statement. */
+const FORMATS: CapitalGainsFormatDefinition[] = [
+  {
+    id: 'us-1099b',
+    label: 'US Form 1099-B',
+    currency: 'USD',
+    dayFirst: false,
+    detect: hasHeader(/cost or other basis|\bproceeds\b|date acquired|date sold|wash sale/),
+  },
+  {
+    id: 'india-crypto',
+    label: 'Indian crypto exchange (VDA)',
+    currency: 'INR',
+    dayFirst: true,
+    detect: hasHeader(/\b(crypto|cryptocurrency|coin|token|vda|virtual digital asset)\b/),
+    columns: [
+      ['tds', /\btds\b|tax deducted/],
+      ['security', /^(crypto|cryptocurrency|coin|token|vda|virtual digital asset)( (name|pair|symbol|asset))?$/],
+    ],
+    defaultAssetClass: 'vda',
+  },
+  {
+    id: 'india-fno',
+    label: 'Indian futures and options P&L',
+    currency: 'INR',
+    dayFirst: true,
+    detect: hasHeader(/\b(expiry|strike|contract|contracts|futures|options)\b/),
+    columns: [['security', /^(contract|contract name|contract description|instrument name)$/]],
+    defaultAssetClass: 'fno',
+  },
+  {
+    id: 'india-mutual-fund',
+    label: 'Indian mutual fund registrar',
+    currency: 'INR',
+    dayFirst: true,
+    detect: hasHeader(/\b(scheme|folio|redemption)\b/),
+    columns: [
+      ['security', /^(scheme|scheme name|fund name)$/],
+      ['sellDate', /^(redemption date|date of redemption)$/],
+      ['proceeds', /^(redemption (amount|value)|sale amount)$/],
+      ['cost', /^(cost of acquisition|purchase amount|cost value)$/],
+    ],
+  },
+  {
+    id: 'india-broker',
+    label: 'Indian tradewise capital gains',
+    currency: 'INR',
+    dayFirst: true,
+    detect: () => true,
+  },
+];
+
+/** Lists the statement layouts that can be imported. */
+export function listCapitalGainsFormats(): Array<{ id: string; label: string }> {
+  return FORMATS.map(({ id, label }) => ({ id, label }));
+}
+
+/** Adds a statement layout, tried before the built-in ones. */
+export function registerCapitalGainsFormat(definition: CapitalGainsFormatDefinition): void {
+  if (FORMATS.some((format) => format.id === definition.id)) {
+    throw new CapitalGainsStatementError(`Format "${definition.id}" is already registered.`);
   }
-  return 'india-broker';
+  FORMATS.unshift(definition);
 }
 
 function cell(row: string[], index: number | undefined): string | undefined {
@@ -229,10 +284,24 @@ function classifyTerm(
   return days > threshold ? 'long' : 'short';
 }
 
-function classifyAsset(row: string[], columns: ColumnMap): CapitalGainsAssetClass {
-  const declared = `${cell(row, columns.assetType) ?? ''} ${cell(row, columns.security) ?? ''}`.toLowerCase();
+function classifyAsset(
+  row: string[],
+  columns: ColumnMap,
+  format: CapitalGainsFormatDefinition,
+  boughtAndSoldSameDay: boolean,
+): CapitalGainsAssetClass {
+  const type = `${cell(row, columns.assetType) ?? ''} ${cell(row, columns.term) ?? ''}`.toLowerCase();
+  if (format.currency === 'INR') {
+    if (/crypto|virtual digital|\bvda\b/.test(type)) return 'vda';
+    if (/intraday|speculative/.test(type) && !/non[ -]?speculative/.test(type)) return 'intraday';
+    if (/f\s?&\s?o|\bfno\b|futures|options|derivative|non[ -]?speculative/.test(type)) return 'fno';
+  }
+  if (format.defaultAssetClass) return format.defaultAssetClass;
+
+  const declared = `${type} ${cell(row, columns.security) ?? ''}`.toLowerCase();
   if (/debt|bond|gilt|liquid|gold|property|land|unlisted|reit|invit/.test(declared)) return 'other';
-  return 'equity';
+  // Shares bought and sold on the same day were never delivered: a speculative trade.
+  return format.id === 'india-broker' && boughtAndSoldSameDay ? 'intraday' : 'equity';
 }
 
 /**
@@ -246,18 +315,19 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
 
   let columns: ColumnMap | undefined;
   let headerIndex = -1;
-  let format: CapitalGainsStatementFormat = 'india-broker';
+  let format = FORMATS[FORMATS.length - 1];
 
   for (let i = 0; i < lines.length; i += 1) {
     const headers = splitCsvLine(lines[i]).map(normaliseHeader);
-    const candidate = mapColumns(headers);
+    const candidateFormat = FORMATS.find((entry) => entry.detect(headers)) ?? format;
+    const candidate = mapColumns(headers, [...(candidateFormat.columns ?? []), ...COLUMN_PATTERNS]);
     const hasAmounts =
       (candidate.proceeds !== undefined && candidate.cost !== undefined) ||
       candidate.gain !== undefined;
     if (candidate.security !== undefined && hasAmounts) {
       columns = candidate;
       headerIndex = i;
-      format = detectFormat(headers);
+      format = candidateFormat;
       break;
     }
   }
@@ -269,7 +339,7 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
     );
   }
 
-  const dayFirst = format === 'india-broker';
+  const { dayFirst } = format;
   const trades: CapitalGainsTrade[] = [];
   const warnings: string[] = [];
   let assumedShortTerm = 0;
@@ -297,9 +367,15 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
 
     const buyDate = toIsoDate(cell(row, columns.buyDate), dayFirst);
     const sellDate = toIsoDate(cell(row, columns.sellDate), dayFirst);
-    const assetClass = classifyAsset(row, columns);
+    const assetClass = classifyAsset(
+      row,
+      columns,
+      format,
+      buyDate !== undefined && buyDate === sellDate,
+    );
+    const isCapitalGain = assetClass === 'equity' || assetClass === 'other';
     const term = classifyTerm(row, columns, buyDate, sellDate, assetClass);
-    if (term === undefined) assumedShortTerm += 1;
+    if (term === undefined && isCapitalGain) assumedShortTerm += 1;
 
     trades.push({
       security,
@@ -311,6 +387,7 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
       gain,
       term: term ?? 'short',
       assetClass,
+      tds: toNumber(cell(row, columns.tds)),
     });
   }
 
@@ -329,7 +406,21 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
   };
   const us: UsCapitalGainsTotals = { shortTermGains: 0, longTermGains: 0 };
 
+  const trading = { fno: 0, intraday: 0 };
+  const vda = { gains: 0, losses: 0, saleConsideration: 0, tdsDeducted: 0 };
+
   for (const trade of trades) {
+    if (trade.assetClass === 'vda') {
+      if (trade.gain >= 0) vda.gains += trade.gain;
+      else vda.losses -= trade.gain;
+      vda.saleConsideration += trade.proceeds;
+      vda.tdsDeducted += trade.tds ?? 0;
+      continue;
+    }
+    if (trade.assetClass === 'fno' || trade.assetClass === 'intraday') {
+      trading[trade.assetClass] += trade.gain;
+      continue;
+    }
     if (trade.assetClass === 'equity') {
       if (trade.term === 'long') india.equityLTCG += trade.gain;
       else india.equitySTCG += trade.gain;
@@ -351,5 +442,26 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
   us.shortTermGains = round(us.shortTermGains);
   us.longTermGains = round(us.longTermGains);
 
-  return { format, currency: format === 'us-1099b' ? 'USD' : 'INR', trades, india, us, warnings };
+  trading.fno = round(trading.fno);
+  trading.intraday = round(trading.intraday);
+  vda.gains = round(vda.gains);
+  vda.losses = round(vda.losses);
+  vda.saleConsideration = round(vda.saleConsideration);
+  vda.tdsDeducted = round(vda.tdsDeducted);
+
+  return { format: format.id, currency: format.currency, trades, india, us, trading, vda, warnings };
+}
+
+/** Splits signed statement totals into the gain and loss fields of the tax form. */
+export function toCapitalGainsInput(totals: IndiaCapitalGainsTotals): CapitalGainsInput {
+  const gain = (value: number) => Math.max(0, value);
+  const loss = (value: number) => Math.max(0, -value);
+  return {
+    equitySTCG: gain(totals.equitySTCG),
+    equityLTCG: gain(totals.equityLTCG),
+    otherSTCG: gain(totals.otherSTCG),
+    otherLTCG: gain(totals.otherLTCG),
+    shortTermLoss: loss(totals.equitySTCG) + loss(totals.otherSTCG),
+    longTermLoss: loss(totals.equityLTCG) + loss(totals.otherLTCG),
+  };
 }

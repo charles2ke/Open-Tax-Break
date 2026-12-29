@@ -1,0 +1,29 @@
+FORM NO. 16 (synthetic sample, not real data)
+PART A
+Certificate under section 203 of the Income-tax Act, 1961 for tax deducted at source on salary
+Assessment Year 2026-27 Period with the Employer From 01-Apr-2025 To 31-Mar-2026
+Quarter(s) Amount paid/credited Amount of tax deducted (Rs.) Amount of tax deposited (Rs.)
+Q1 450000.00 40000.00 40000.00
+Q2 450000.00 40000.00 40000.00
+Q3 450000.00 40000.00 40000.00
+Q4 450000.00 40000.00 40000.00
+Total (Rs.) 1800000.00 160000.00 160000.00
+PART B (Annexure)
+Details of Salary Paid and any other income and tax deducted
+1. Gross Salary
+(a) Salary as per provisions contained in section 17(1) 1750000.00
+(b) Value of perquisites under section 17(2) (as per Form No. 12BA, wherever applicable) 50000.00
+(c) Profits in lieu of salary under section 17(3) (as per Form No. 12BA, wherever applicable) 0.00
+(d) Total 1800000.00
+2. Less: Allowances to the extent exempt under section 10
+(a) Travel concession or assistance under section 10(5) 0.00
+(e) House rent allowance under section 10(13A) 120000.00
+10. Deductions under Chapter VI-A Gross Amount Deductible Amount
+(a) Deduction in respect of life insurance premia, contributions to provident fund etc. under section 80C 180000.00 150000.00
+(d) Total deduction under section 80C, 80CCC and 80CCD(1) 180000.00 150000.00
+(e) Deductions in respect of amount paid/deposited to notified pension scheme under section 80CCD (1B)
+50000.00 50000.00
+(g) Deduction in respect of health insurance premia under section 80D 22000.00 22000.00
+(h) Deduction in respect of interest on loan taken for higher education under section 80E 0.00 0.00
+(i) Total Deduction in respect of donations to certain funds, charitable institutions, etc. under section 80G 10000.00 10000.00 5000.00
+19. Net tax payable (17-18) 160000.00

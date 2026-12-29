@@ -7,6 +7,11 @@ const INSTALLMENT_SCHEDULE: Array<{ label: string; percentage: number; dueDateSu
   { label: '4th Installment', percentage: 1, dueDateSuffix: '03-15' },
 ];
 
+/** Presumptive taxpayers (Sections 44AD/44ADA) pay the whole amount in one installment. */
+const PRESUMPTIVE_SCHEDULE: typeof INSTALLMENT_SCHEDULE = [
+  { label: 'Single Installment', percentage: 1, dueDateSuffix: '03-15' },
+];
+
 /** Minimum net tax payable (after TDS) above which advance tax obligations apply (Section 208). */
 const ADVANCE_TAX_THRESHOLD = 10000;
 
@@ -28,19 +33,21 @@ function dueDateFor(assessmentYear: AssessmentYear, suffix: string): string {
  * Computes the quarterly advance tax installment schedule (Section 211) and estimates interest
  * payable under Sections 234B (default in payment) and 234C (deferment of installments) for a
  * simple, non-corporate resident taxpayer. This is a simplified estimate: it assumes tax
- * liability accrues evenly and does not model presumptive-income taxpayers' single-installment
- * rule (Section 44AD/44ADA), which is out of scope here.
+ * liability accrues evenly. With `isPresumptive`, the single 15 March installment for Section
+ * 44AD/44ADA taxpayers applies instead.
  */
 export function calculateAdvanceTax(
   totalTaxLiability: number,
   taxAlreadyPaid: number,
   assessmentYear: AssessmentYear,
+  isPresumptive = false,
 ): AdvanceTaxResult {
+  const schedule = isPresumptive ? PRESUMPTIVE_SCHEDULE : INSTALLMENT_SCHEDULE;
   const netTaxPayable = Math.max(0, Math.round(totalTaxLiability - Math.max(0, taxAlreadyPaid)));
   const advanceTaxApplicable = netTaxPayable > ADVANCE_TAX_THRESHOLD;
 
   let previousCumulative = 0;
-  const installments: AdvanceTaxInstallment[] = INSTALLMENT_SCHEDULE.map((step) => {
+  const installments: AdvanceTaxInstallment[] = schedule.map((step) => {
     const cumulativeAmountDue = Math.round(netTaxPayable * step.percentage);
     const amountDueThisInstallment = Math.max(0, cumulativeAmountDue - previousCumulative);
     previousCumulative = cumulativeAmountDue;
