@@ -5,6 +5,7 @@ import {
   TaxBreakdown,
   TaxCalculationInput,
 } from '../types';
+import { presumptiveLimit } from './business';
 
 const ITR1_INCOME_LIMIT = 5000000;
 
@@ -15,9 +16,16 @@ export function buildItrRecommenderInput(
 ): ItrRecommenderInput {
   const declared = input.otherIncomeSources;
   const business = input.businessIncome;
+  const presumptive = business?.presumptive;
   const hasPresumptive =
-    (business?.presumptive?.digitalReceipts ?? 0) > 0 ||
-    (business?.presumptive?.cashReceipts ?? 0) > 0;
+    (presumptive?.digitalReceipts ?? 0) > 0 || (presumptive?.cashReceipts ?? 0) > 0;
+  const detailedPresumptiveEligible =
+    presumptive !== undefined &&
+    hasPresumptive &&
+    !presumptiveLimit(presumptive, input.assessmentYear).exceeded &&
+    (declared?.isResidentIndividual ?? true) &&
+    (input.residency ?? 'resident') !== 'nonResident' &&
+    !(presumptive.scheme === '44ADA' && (input.taxpayerType === 'huf' || declared?.isHuf === true));
   const hasOtherBusiness = [
     business?.regularProfitOrLoss,
     business?.fnoProfitOrLoss,
@@ -43,8 +51,12 @@ export function buildItrRecommenderInput(
       (declared?.hasBusinessOrProfessionIncome ?? false) || hasPresumptive || hasOtherBusiness,
     isPresumptiveTaxationScheme:
       !hasOtherBusiness &&
-      !(declared?.hasBusinessOrProfessionIncome && declared.isPresumptiveTaxationScheme === false) &&
-      ((declared?.isPresumptiveTaxationScheme ?? false) || hasPresumptive),
+      !(
+        declared?.hasBusinessOrProfessionIncome && declared.isPresumptiveTaxationScheme === false
+      ) &&
+      (presumptive
+        ? detailedPresumptiveEligible
+        : (declared?.isPresumptiveTaxationScheme ?? false)),
     hasForeignAssetsOrIncome:
       (declared?.hasForeignAssetsOrIncome ?? false) ||
       (input.foreignIncome?.length ?? 0) > 0 ||

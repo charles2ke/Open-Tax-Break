@@ -44,6 +44,9 @@ export class AisParseError extends Error {}
 
 interface IgnoredAisRecord {
   ignored: true;
+  description: string;
+  source: string;
+  amount: number;
   taxDeducted: number;
 }
 
@@ -60,10 +63,11 @@ const CATEGORY_PATTERNS: Array<[AisCategory | 'ignore', RegExp]> = [
   ['businessReceipts', /business|profession|contract|commission|gst|194-?[chjo]\b|194-?j[ab]\b/i],
 ];
 
-type Field = 'description' | 'source' | 'section' | 'amount' | 'tax';
+type Field = 'description' | 'source' | 'section' | 'amount' | 'tds' | 'tcs';
 
 const FIELD_PATTERNS: Array<[Field, RegExp]> = [
-  ['tax', /\b(tds|tcs)\b.*|tax (deducted|collected)/],
+  ['tds', /\btds\b.*|tax deducted/],
+  ['tcs', /\btcs\b.*|tax collected/],
   ['source', /information source|\bsource\b|deductor|reporting entity|\bpayer\b/],
   ['section', /\bsection\b|information code/],
   ['description', /description|information category|\bcategory\b|nature of/],
@@ -88,7 +92,8 @@ function toRecord(
 ): AisRecord | IgnoredAisRecord | undefined {
   const text: Partial<Record<Field, string>> = {};
   let amount: { value: number; rank: number } | undefined;
-  let taxDeducted = 0;
+  let tds = 0;
+  let tcs = 0;
   for (const [name, value] of entries) {
     const field = fieldOf(name);
     if (!field || !value) continue;
@@ -96,18 +101,27 @@ function toRecord(
       const parsed = toNumber(value);
       const rank = amountRank(name);
       if (parsed !== undefined && (!amount || rank < amount.rank)) amount = { value: parsed, rank };
-    } else if (field === 'tax') {
-      taxDeducted = toNumber(value) ?? taxDeducted;
+    } else if (field === 'tds') {
+      tds = toNumber(value) ?? tds;
+    } else if (field === 'tcs') {
+      tcs = toNumber(value) ?? tcs;
     } else if (text[field] === undefined) {
       text[field] = value;
     }
   }
   if (!amount || (!text.description && !text.section)) return undefined;
 
+  const taxDeducted = tds + tcs;
   const description = [text.description, text.section].filter(Boolean).join(' ');
   const category = CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(description))?.[0];
   if (category === 'ignore') {
-    return { ignored: true, taxDeducted };
+    return {
+      ignored: true,
+      description,
+      source: text.source ?? '',
+      amount: amount.value,
+      taxDeducted,
+    };
   }
   return {
     category: category ?? 'other',
@@ -205,35 +219,36 @@ export function parseAis(contents: string): AisSummary {
     );
   }
 
-  // The same payment is often reported twice: once with the TDS and once by the payer (SFT).
+  // Matching row details can flag a possible duplicate, but without a transaction identifier they
+  // are not enough to safely discard either row.
   const records: AisRecord[] = [];
   let ignoredTaxDeducted = 0;
-  let duplicates = 0;
+  let duplicateCandidates = 0;
+  const seenRows = new Set<string>();
   for (const row of rows) {
+    const source = row.source.trim().toLowerCase();
+    const identity = JSON.stringify([
+      'ignored' in row ? 'ignore' : row.category,
+      source,
+      row.amount,
+      source ? undefined : row.description.trim().toLowerCase(),
+    ]);
+    if (seenRows.has(identity)) {
+      duplicateCandidates += 1;
+    } else {
+      seenRows.add(identity);
+    }
     if ('ignored' in row) {
       ignoredTaxDeducted += row.taxDeducted;
       continue;
     }
-    const twin = row.source
-      ? records.find(
-          (entry) =>
-            entry.category === row.category &&
-            entry.source.toLowerCase() === row.source.toLowerCase() &&
-            entry.amount === row.amount &&
-            entry.description !== row.description,
-        )
-      : undefined;
-    if (twin) {
-      twin.taxDeducted = Math.max(twin.taxDeducted, row.taxDeducted);
-      duplicates += 1;
-    } else {
-      records.push(row);
-    }
+    records.push(row);
   }
-  if (duplicates > 0) {
+  if (duplicateCandidates > 0) {
     warnings.push(
-      `${duplicates} amount${duplicates === 1 ? '' : 's'} reported twice by the same source ` +
-        'were counted once. Check them against the statement.',
+      `${duplicateCandidates} row${duplicateCandidates === 1 ? '' : 's'} matched another row's ` +
+        'category, source and amount (descriptions may differ). All rows were kept; check the statement ' +
+        'to confirm whether each represents a separate transaction.',
     );
   }
 

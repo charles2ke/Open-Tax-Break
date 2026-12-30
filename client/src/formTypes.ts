@@ -57,6 +57,14 @@ export interface FormState {
     shortTermLoss: number;
     longTermLoss: number;
   };
+  /** Import provenance is kept with the editable draft, but is not part of the tax-engine input. */
+  capitalGainsLosses: {
+    manual: { shortTerm: number; longTerm: number };
+    imported: {
+      equity: { shortTerm: number; longTerm: number };
+      other: { shortTerm: number; longTerm: number };
+    };
+  };
   business: {
     scheme: PresumptiveScheme;
     digitalReceipts: number;
@@ -126,6 +134,13 @@ export const initialFormState: FormState = {
     otherLTCG: 0,
     shortTermLoss: 0,
     longTermLoss: 0,
+  },
+  capitalGainsLosses: {
+    manual: { shortTerm: 0, longTerm: 0 },
+    imported: {
+      equity: { shortTerm: 0, longTerm: 0 },
+      other: { shortTerm: 0, longTerm: 0 },
+    },
   },
   business: {
     scheme: '44AD',

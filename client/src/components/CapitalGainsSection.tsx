@@ -1,6 +1,6 @@
-import { getConfig, toCapitalGainsInput } from '@tax-break/tax-engine';
-import type { CapitalGainsStatementSummary } from '@tax-break/tax-engine';
+import { getConfig } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
+import { applyCapitalGainsImport, setManualCapitalLoss } from '../imports';
 import { CapitalGainsStatementUpload } from './CapitalGainsStatementUpload';
 import { NumberField } from './NumberField';
 
@@ -21,47 +21,6 @@ function formatRate(rate: number): string {
   return `${Number((rate * 100).toFixed(2))}%`;
 }
 
-/**
- * Fills only the kinds of income the statement covers, so a crypto report does not wipe the
- * totals of a share report uploaded before it.
- */
-function applyStatement(form: FormState, summary: CapitalGainsStatementSummary): FormState {
-  const hasEquity = summary.trades.some((trade) => trade.assetClass === 'equity');
-  const hasOther = summary.trades.some((trade) => trade.assetClass === 'other');
-  const imported = toCapitalGainsInput(summary.india);
-  const { fno, intraday } = summary.trading;
-  const hasFno = summary.trades.some((trade) => trade.assetClass === 'fno');
-  const hasIntraday = summary.trades.some((trade) => trade.assetClass === 'intraday');
-  const hasVda = summary.trades.some((trade) => trade.assetClass === 'vda');
-  const reportsVdaTds = summary.trades.some(
-    (trade) => trade.assetClass === 'vda' && trade.tds !== undefined,
-  );
-  const reportsVdaProceeds = summary.trades
-    .filter((trade) => trade.assetClass === 'vda')
-    .every((trade) => trade.proceedsReported);
-  return {
-    ...form,
-    capitalGains: hasEquity || hasOther
-      ? { ...form.capitalGains, ...imported }
-      : form.capitalGains,
-    business: {
-      ...form.business,
-      ...(hasFno ? { fnoProfitOrLoss: fno } : {}),
-      ...(hasIntraday ? { intradayProfitOrLoss: intraday } : {}),
-    },
-    vda: hasVda
-      ? {
-          ...form.vda,
-          ...summary.vda,
-          saleConsideration: reportsVdaProceeds
-            ? summary.vda.saleConsideration
-            : form.vda.saleConsideration,
-          tdsDeducted: reportsVdaTds ? summary.vda.tdsDeducted : form.vda.tdsDeducted,
-        }
-      : form.vda,
-  };
-}
-
 export function CapitalGainsSection({ form, onChange }: Props) {
   const capitalGains = form.capitalGains;
   const config = getConfig(form.assessmentYear);
@@ -74,13 +33,13 @@ export function CapitalGainsSection({ form, onChange }: Props) {
     <section className="space-y-4">
       <h2 className="text-lg font-semibold text-slate-900">6. Capital Gains</h2>
       <p className="text-xs text-slate-500">
-        Gains from selling shares, mutual funds, property, or other capital assets during the
-        year. Rates shown are the ones applicable to {config.label}.
+        Gains from selling shares, mutual funds, property, or other capital assets during the year.
+        Rates shown are the ones applicable to {config.label}.
       </p>
       <CapitalGainsStatementUpload
         variant="india"
         onImport={(summary) => {
-          onChange((f) => applyStatement(f, summary));
+          onChange((f) => applyCapitalGainsImport(f, summary));
         }}
       />
       <div className="grid gap-4 sm:grid-cols-2">
@@ -113,19 +72,35 @@ export function CapitalGainsSection({ form, onChange }: Props) {
           helpText={`Debt funds, property or unlisted shares held long-term, taxed at ${formatRate(rates.otherLTCGRate)}. Indexation benefit is not modelled.`}
         />
         <NumberField
-          label="Short-Term Capital Loss This Year"
+          label="Manual Short-Term Capital Loss This Year"
           example="₹25,000"
-          value={capitalGains.shortTermLoss}
-          onChange={(v) => update({ shortTermLoss: v })}
-          helpText="Enter as a positive amount. Set off against short-term and then long-term gains; the rest is carried forward for 8 years."
+          value={form.capitalGainsLosses.manual.shortTerm}
+          onChange={(v) => onChange((f) => setManualCapitalLoss(f, 'shortTerm', v))}
+          helpText="Enter manual losses as a positive amount. Imported short-term losses are added separately; the total is set off against short-term and then long-term gains."
         />
+        <p className="self-end text-xs text-slate-600">
+          Imported:{' '}
+          {formatCurrency(
+            form.capitalGainsLosses.imported.equity.shortTerm +
+              form.capitalGainsLosses.imported.other.shortTerm,
+          )}{' '}
+          · Total short-term loss: {formatCurrency(capitalGains.shortTermLoss)}
+        </p>
         <NumberField
-          label="Long-Term Capital Loss This Year"
+          label="Manual Long-Term Capital Loss This Year"
           example="₹60,000"
-          value={capitalGains.longTermLoss}
-          onChange={(v) => update({ longTermLoss: v })}
-          helpText="Enter as a positive amount. Set off against long-term gains only."
+          value={form.capitalGainsLosses.manual.longTerm}
+          onChange={(v) => onChange((f) => setManualCapitalLoss(f, 'longTerm', v))}
+          helpText="Enter manual losses as a positive amount. Imported long-term losses are added separately and can be replaced by re-importing the relevant asset class."
         />
+        <p className="self-end text-xs text-slate-600">
+          Imported:{' '}
+          {formatCurrency(
+            form.capitalGainsLosses.imported.equity.longTerm +
+              form.capitalGainsLosses.imported.other.longTerm,
+          )}{' '}
+          · Total long-term loss: {formatCurrency(capitalGains.longTermLoss)}
+        </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <NumberField

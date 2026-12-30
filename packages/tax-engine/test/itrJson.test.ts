@@ -125,6 +125,43 @@ describe('generateItrJson', () => {
     expect(section(json, 'ITR.ITR4.Form_ITR4').Description).toBe('Sugam');
   });
 
+  it('exports RSU vesting perquisites as salary, including when there is no other salary', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: undefined,
+      esopRsu: { perquisiteValue: 500000 },
+    };
+    const result = compareRegimes(input);
+    const json = build({ input, result });
+    const income = section(json, 'ITR.ITR1.ITR1_IncomeDeductions');
+
+    expect(income).toMatchObject({
+      GrossSalary: 500000,
+      Salary: 0,
+      PerquisitesValue: 500000,
+      IncomeFromSal: Math.round(
+        result[result.recommendedRegime].taxableSalaryIncome -
+          result[result.recommendedRegime].deductionsBreakdown.standardDeduction,
+      ),
+    });
+  });
+
+  it.each(['ITR-1', 'ITR-4'] as const)(
+    'rejects ESOP/RSU sale gains for %s rather than omitting them',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        taxAlreadyPaid: 0,
+        esopRsu: { longTermGain: 250000 },
+      };
+      const result = compareRegimes(input);
+
+      expect(() => build({ form, input, result, taxesPaidBreakdown: undefined })).toThrow(
+        ItrJsonError,
+      );
+    },
+  );
+
   it('rejects unsupported forms and invalid PANs', () => {
     expect(() => build({ form: 'ITR-2' })).toThrow(ItrJsonError);
     expect(() => build({ taxpayer: { ...TAXPAYER, pan: 'NOTAPAN' } })).toThrow(ItrJsonError);

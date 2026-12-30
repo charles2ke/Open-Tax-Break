@@ -93,13 +93,24 @@ function calculateForeignTaxCredit(
   entries: ForeignIncomeEntry[],
   indianTax: number,
   taxableIncome: number,
+  salaryFraction: number,
+  otherFraction: number,
+  deductionFraction: number,
 ): number {
   if (taxableIncome <= 0) return 0;
   const averageRate = indianTax / taxableIncome;
   const credit = entries.reduce(
-    (total, entry) =>
-      total +
-      Math.min(Math.max(0, entry.taxPaid ?? 0), Math.max(0, entry.amount) * averageRate),
+    (total, entry) => {
+      const fraction =
+        (entry.head === 'salary' ? salaryFraction : otherFraction) * deductionFraction;
+      return (
+        total +
+        Math.min(
+          Math.max(0, entry.taxPaid ?? 0),
+          Math.max(0, entry.amount) * fraction * averageRate,
+        )
+      );
+    },
     0,
   );
   return Math.min(credit, indianTax);
@@ -138,12 +149,18 @@ export function calculateTaxForRegime(
   const { hraExemption } = incomeHeads;
   const salaryIncome =
     incomeHeads.salaryIncome + Math.max(0, input.esopRsu?.perquisiteValue ?? 0) + foreignSalary;
+  const standardDeduction = Math.min(regimeConfig.standardDeduction, salaryIncome);
 
   const business = calculateBusinessIncome(input.businessIncome);
   const vda = calculateVda(input.vda);
   const vdaIsSpecial = vdaRegimeApplies(input.assessmentYear);
 
-  const { heads, breakdown: losses } = applyLossSetOff({
+  const {
+    heads,
+    salaryAfterSetOff,
+    ordinaryVdaAfterSetOff,
+    breakdown: losses,
+  } = applyLossSetOff({
     heads: {
       houseProperty: incomeHeads.housePropertyIncome,
       otherSources: incomeHeads.otherIncomeTotal + foreignOther,
@@ -157,6 +174,8 @@ export function calculateTaxForRegime(
     shortTermLoss: input.capitalGains?.shortTermLoss ?? 0,
     longTermLoss: input.capitalGains?.longTermLoss ?? 0,
     excessHousePropertyLoss: incomeHeads.excessHousePropertyLoss,
+    salaryAfterStandardDeduction: salaryIncome - standardDeduction,
+    ordinaryVda: vdaIsSpecial ? 0 : vda.taxableGains,
     broughtForward: input.broughtForwardLosses ?? [],
     assessmentYear: input.assessmentYear,
   });
@@ -164,17 +183,21 @@ export function calculateTaxForRegime(
   const capitalGains = calculateCapitalGains(heads, config.capitalGains);
   const businessIncomeAfterSetOff = heads.business + heads.speculative;
   const grossTotalIncome =
-    salaryIncome +
+    salaryAfterSetOff +
+    standardDeduction +
     heads.houseProperty +
     heads.otherSources +
     businessIncomeAfterSetOff +
     capitalGains.otherSTCGAddedToIncome +
     // Before Section 115BBH, crypto gains are treated as ordinary income.
-    (vdaIsSpecial ? 0 : vda.taxableGains);
+    ordinaryVdaAfterSetOff;
 
-  // The standard deduction under Section 16(ia) is only available against salary income and
-  // cannot exceed it.
-  const standardDeduction = Math.min(regimeConfig.standardDeduction, salaryIncome);
+  // Losses against a head are apportioned across its domestic and foreign components because
+  // the input does not specify their allocation.
+  const otherSourcesBeforeSetOff = incomeHeads.otherIncomeTotal + foreignOther;
+  const otherFraction =
+    otherSourcesBeforeSetOff > 0 ? heads.otherSources / otherSourcesBeforeSetOff : 0;
+  const salaryFraction = salaryIncome > 0 ? salaryAfterSetOff / salaryIncome : 0;
 
   const deductionsBreakdown: DeductionsBreakdown = calculateDeductions(
     regime,
@@ -182,7 +205,10 @@ export function calculateTaxForRegime(
     config,
     // Sections 80CCD(1B) and 80E are for individuals only.
     isHuf ? { ...input.deductions, section80CCD1B: 0, section80E: 0 } : input.deductions,
-    input.otherIncome,
+    {
+      savingsInterest: Math.max(0, input.otherIncome?.savingsInterest ?? 0) * otherFraction,
+      otherInterest: Math.max(0, input.otherIncome?.otherInterest ?? 0) * otherFraction,
+    },
     standardDeduction,
   );
 
@@ -228,17 +254,33 @@ export function calculateTaxForRegime(
   // the slab computation above; they are still subject to health & education cess.
   // Section 115BBH tax sits outside the slabs too: no deduction, rebate or set-off reduces it.
   const cess = slabCess + (capitalGainsTax + vdaTax) * regimeConfig.cessRate;
+  // Allocate non-interest Chapter VI-A deductions proportionally across remaining ordinary
+  // income; the interest deduction is attributable to domestic interest instead.
+  const incomeAfterInterestDeduction = Math.max(
+    0,
+    grossTotalIncome - standardDeduction - deductionsBreakdown.section80TTA_TTB,
+  );
+  const deductionFraction =
+    incomeAfterInterestDeduction > 0
+      ? Math.min(1, taxableIncome / incomeAfterInterestDeduction)
+      : 0;
   const foreignTaxCredit = calculateForeignTaxCredit(
     foreignIncome,
     taxPlusSurcharge + slabCess,
     taxableIncome,
+    salaryFraction,
+    otherFraction,
+    deductionFraction,
   );
 
   const totalTaxLiability = Math.round(
     taxPlusSurcharge + capitalGainsTax + vdaTax + cess - foreignTaxCredit,
   );
 
-  const effectiveTaxRate = grossTotalIncome > 0 ? (totalTaxLiability / grossTotalIncome) * 100 : 0;
+  const effectiveRateIncome =
+    grossTotalIncome + outsideSlabCapitalGains + (vdaIsSpecial ? vda.taxableGains : 0);
+  const effectiveTaxRate =
+    effectiveRateIncome > 0 ? (totalTaxLiability / effectiveRateIncome) * 100 : 0;
 
   return {
     regime,

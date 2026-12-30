@@ -3,6 +3,7 @@ import type { Form26ASSummary } from '@tax-break/tax-engine';
 import { parseForm26AS } from '@tax-break/tax-engine';
 import { fetchForm26AS, getIntegrationStatus } from '../api';
 import type { FormState } from '../formTypes';
+import { applyForm26ASSummary } from '../imports';
 
 interface Props {
   assessmentYear: string;
@@ -17,35 +18,6 @@ function formatCurrency(amount: number): string {
     currency: 'INR',
     maximumFractionDigits: 0,
   }).format(amount);
-}
-
-function applySummary(form: FormState, summary: Form26ASSummary): FormState {
-  const reportsVda = summary.vdaSaleConsideration > 0 || summary.vdaTaxDeducted > 0;
-  return {
-    ...form,
-    salary: {
-      ...form.salary,
-      // The statement only reports the total salary credited, not its components,
-      // so it goes into the fully taxable "other salary" bucket.
-      specialAllowance: summary.salaryIncome,
-    },
-    otherIncome: {
-      ...form.otherIncome,
-      otherInterest: summary.interestIncome,
-      dividendIncome: summary.dividendIncome,
-      otherIncome: summary.otherIncome,
-    },
-    vda: {
-      ...form.vda,
-      ...(reportsVda
-        ? {
-            saleConsideration: summary.vdaSaleConsideration,
-            tdsDeducted: summary.vdaTaxDeducted,
-          }
-        : {}),
-    },
-    taxAlreadyPaid: summary.totalTaxPaid,
-  };
 }
 
 export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
@@ -74,7 +46,7 @@ export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
     setFetching(true);
     try {
       const parsed = await fetchForm26AS(assessmentYear, pan.trim().toUpperCase());
-      onChange((form) => applySummary(form, parsed));
+      onChange((form) => applyForm26ASSummary(form, parsed));
       onImport(parsed);
       setSummary(parsed);
     } catch (err) {
@@ -109,7 +81,7 @@ export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
         );
         return;
       }
-      onChange((form) => applySummary(form, parsed));
+      onChange((form) => applyForm26ASSummary(form, parsed));
       onImport(parsed);
       setSummary(parsed);
     } catch {

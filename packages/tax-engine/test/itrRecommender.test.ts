@@ -3,6 +3,7 @@ import {
   buildItrRecommenderInput,
   recommendItrForm,
 } from '../src/calculators/itrRecommender';
+import { calculateAdvanceTax } from '../src/calculators/advanceTax';
 import { calculateTaxForRegime } from '../src';
 import type { TaxCalculationInput } from '../src';
 
@@ -50,6 +51,78 @@ describe('recommendItrForm', () => {
         buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new')),
       ).recommendedForm,
     ).toBe('ITR-4');
+  });
+
+  it('keeps over-limit 44ADA receipts as business income and uses the quarterly advance-tax schedule', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: '60to80',
+      businessIncome: {
+        presumptive: { scheme: '44ADA', digitalReceipts: 9000000 },
+      },
+    };
+    const facts = buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new'));
+
+    expect(facts).toMatchObject({
+      hasBusinessOrProfessionIncome: true,
+      isPresumptiveTaxationScheme: false,
+    });
+    expect(recommendItrForm(facts).recommendedForm).toBe('ITR-3');
+    expect(
+      calculateAdvanceTax(100000, 0, input.assessmentYear, facts.isPresumptiveTaxationScheme)
+        .installments,
+    ).toHaveLength(4);
+  });
+
+  it('does not infer an eligible scheme for non-residents or HUFs using 44ADA', () => {
+    const forInput = (input: TaxCalculationInput) =>
+      buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new'));
+
+    const declaredNonResident: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      businessIncome: { presumptive: { scheme: '44AD', digitalReceipts: 500000 } },
+      otherIncomeSources: { isResidentIndividual: false },
+    };
+    const nonResident: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      residency: 'nonResident',
+      businessIncome: { presumptive: { scheme: '44AD', digitalReceipts: 500000 } },
+    };
+    const huf44ada: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      taxpayerType: 'huf',
+      businessIncome: { presumptive: { scheme: '44ADA', digitalReceipts: 500000 } },
+    };
+    const huf44ad: TaxCalculationInput = {
+      ...huf44ada,
+      businessIncome: { presumptive: { scheme: '44AD', digitalReceipts: 500000 } },
+    };
+
+    const declaredNonResidentFacts = forInput(declaredNonResident);
+    expect(declaredNonResidentFacts).toMatchObject({
+      hasBusinessOrProfessionIncome: true,
+      isPresumptiveTaxationScheme: false,
+    });
+    expect(
+      calculateAdvanceTax(
+        100000,
+        0,
+        declaredNonResident.assessmentYear,
+        declaredNonResidentFacts.isPresumptiveTaxationScheme,
+      ).installments,
+    ).toHaveLength(4);
+    expect(forInput(nonResident)).toMatchObject({
+      hasBusinessOrProfessionIncome: true,
+      isPresumptiveTaxationScheme: false,
+    });
+    expect(forInput(huf44ada)).toMatchObject({
+      hasBusinessOrProfessionIncome: true,
+      isPresumptiveTaxationScheme: false,
+    });
+    expect(forInput(huf44ad).isPresumptiveTaxationScheme).toBe(true);
   });
 
   it('does not treat declared non-presumptive business as presumptive due to other receipts', () => {

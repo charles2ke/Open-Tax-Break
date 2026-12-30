@@ -30,7 +30,7 @@ const FORM_26AS = [
   '3^COINX INDIA PVT LTD^194S^31-Jan-2026^500000.00^5000.00^5000.00',
 ].join('\n');
 
-/** A return that agrees with every sample statement. */
+/** A return matching Form 16 and Form 26AS; the AIS includes a possible duplicate. */
 const matching: TaxCalculationInput = {
   assessmentYear: 'FY2025-26',
   ageCategory: 'below60',
@@ -75,13 +75,43 @@ describe('parseAis', () => {
     expect(summary.taxDeducted).toBe(50000);
   });
 
+  it('adds TDS and TCS independently and keeps distinct descriptions with matching amounts', () => {
+    const summary = parseAis(
+      [
+        'Information Description,Information Source,Amount Reported,TDS Deducted,TCS Collected',
+        'Interest other than interest on securities,EXAMPLE BANK,60000,6000,0',
+        'Interest from deposit,EXAMPLE BANK,60000,0,125',
+      ].join('\n'),
+    );
+    expect(summary.records).toHaveLength(2);
+    expect(summary.totals.otherInterest).toBe(120000);
+    expect(summary.taxDeducted).toBe(6125);
+    expect(summary.warnings).toHaveLength(1);
+    expect(summary.warnings[0]).toContain('descriptions may differ');
+  });
+
+  it('keeps identical-looking AIS rows and warns that they may be duplicates', () => {
+    const summary = parseAis(
+      [
+        'Information Description,Information Source,Amount Reported,TDS Deducted',
+        'Interest from deposit,EXAMPLE BANK,60000,6000',
+        'Interest from deposit,EXAMPLE BANK,60000,6000',
+      ].join('\n'),
+    );
+    expect(summary.records).toHaveLength(2);
+    expect(summary.totals.otherInterest).toBe(120000);
+    expect(summary.taxDeducted).toBe(12000);
+    expect(summary.warnings[0]).toContain('1 row matched another row');
+    expect(summary.warnings[0]).toContain('All rows were kept');
+  });
+
   it('reads the sample CSV into category totals', () => {
     const summary = parseAis(fixture('ais-sample.csv'));
     expect(summary.totals).toMatchObject({
       salary: 1800000,
       savingsInterest: 12500,
-      // The deposit interest is reported by TDS and SFT but counted once.
-      otherInterest: 60000,
+      // Similar TDS and SFT descriptions are retained because equal source/value is not proof of duplication.
+      otherInterest: 120000,
       // The value accepted by the taxpayer wins over the reported one.
       dividend: 15000,
       vda: 500000,
@@ -90,6 +120,7 @@ describe('parseAis', () => {
     expect(summary.taxDeducted).toBe(171000);
     expect(summary.vdaTaxDeducted).toBe(5000);
     expect(summary.warnings).toHaveLength(2);
+    expect(summary.warnings[1]).toContain('descriptions may differ');
   });
 
   it('reads decrypted JSON without counting nested details twice', () => {
@@ -157,12 +188,36 @@ describe('reconcile', () => {
     form16: parseForm16Text(fixture('form16-sample.txt')),
   };
 
-  it('reports nothing serious when the return agrees with the statements', () => {
+  it('reports the possible duplicate AIS interest rather than silently discarding it', () => {
     const mismatches = reconcile(matching, sources);
-    expect(mismatches.filter((entry) => entry.severity === 'warning')).toEqual([]);
+    expect(mismatches.filter((entry) => entry.severity === 'warning')).toEqual([
+      expect.objectContaining({
+        field: 'interest',
+        source: 'AIS',
+        entered: 72500,
+        reported: 132500,
+      }),
+    ]);
     // Savings interest carries no TDS, so Form 26AS shows less interest than was entered.
-    expect(mismatches).toHaveLength(1);
+    expect(mismatches).toHaveLength(2);
     expect(mismatches[0]).toMatchObject({ field: 'interest', source: 'Form 26AS' });
+  });
+
+  it('compares 194S TDS separately even when total tax paid matches', () => {
+    const mismatches = reconcile(
+      { ...matching, vda: { ...matching.vda!, tdsDeducted: 1000 } },
+      sources,
+    );
+
+    expect(mismatches).toContainEqual(
+      expect.objectContaining({
+        field: 'vdaTds',
+        source: 'Form 26AS',
+        entered: 1000,
+        reported: 5000,
+      }),
+    );
+    expect(mismatches.some((entry) => entry.field === 'taxPaid')).toBe(false);
   });
 
   it('flags every seeded mismatch', () => {
@@ -188,6 +243,7 @@ describe('reconcile', () => {
         'AIS:interest',
         'AIS:dividend',
         'Form 26AS:vdaConsideration',
+        'Form 26AS:vdaTds',
         'AIS:vdaConsideration',
         'AIS:capitalGains',
         'Form 26AS:taxPaid',

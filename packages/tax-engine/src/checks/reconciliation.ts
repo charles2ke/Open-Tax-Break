@@ -13,6 +13,7 @@ export type ReconciliationField =
   | 'business'
   | 'capitalGains'
   | 'vdaConsideration'
+  | 'vdaTds'
   | 'taxPaid';
 
 export interface ReconciliationSources {
@@ -103,8 +104,16 @@ export function reconcile(
   compareIncome('dividend', 'Dividend income', 'AIS', dividend, ais?.totals.dividend);
 
   const vdaSales = sum(input.vda?.saleConsideration);
-  const reported194S = form26as?.sections.find((entry) => entry.section === '194S')?.amountPaid;
+  const section194S = form26as?.sections.find((entry) => entry.section === '194S');
+  const reported194S = section194S?.amountPaid;
   compareIncome('vdaConsideration', 'Crypto sale value', 'Form 26AS', vdaSales, reported194S);
+  compareIncome(
+    'vdaTds',
+    'VDA TDS',
+    'Form 26AS',
+    sum(input.vda?.tdsDeducted),
+    section194S?.taxDeducted,
+  );
   compareIncome('vdaConsideration', 'Crypto sale value', 'AIS', vdaSales, ais?.totals.vda);
 
   const flagMissing = (
@@ -128,7 +137,7 @@ export function reconcile(
       ais.totals.businessReceipts,
       Boolean(
         sum(business?.presumptive?.digitalReceipts, business?.presumptive?.cashReceipts) ||
-          business?.regularProfitOrLoss,
+        business?.regularProfitOrLoss,
       ),
       'AIS reports business or professional receipts, but no business income is entered.',
     );

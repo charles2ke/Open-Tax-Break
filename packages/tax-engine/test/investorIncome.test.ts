@@ -24,6 +24,23 @@ describe('Crypto / VDA (Section 115BBH)', () => {
     const result = calc({ vda: { gains: 100000 } });
     expect(result.vda?.tax).toBe(30000);
     expect(result.totalTaxLiability).toBe(31200);
+    expect(result.grossTotalIncome).toBe(0);
+    expect(result.taxableIncome).toBe(0);
+    expect(result.effectiveTaxRate).toBeCloseTo(31.2);
+  });
+
+  it('includes special-rate gains in the effective-rate denominator only once', () => {
+    const result = calc({
+      otherIncome: { otherIncome: 100000 },
+      capitalGains: { equitySTCG: 100000, otherSTCG: 50000, otherLTCG: 200000 },
+      vda: { gains: 100000 },
+    });
+    expect(result.grossTotalIncome).toBe(150000);
+    expect(result.taxableIncome).toBe(150000);
+    expect(result.effectiveTaxRate).toBeCloseTo((result.totalTaxLiability / 550000) * 100);
+    expect(calc({}).effectiveTaxRate).toBe(0);
+    const earlier = calc({ assessmentYear: 'FY2021-22', vda: { gains: 600000 } }, 'old');
+    expect(earlier.effectiveTaxRate).toBeCloseTo((earlier.totalTaxLiability / 600000) * 100);
   });
 
   it('does not grant 87A rebate when ordinary income plus VDA gains exceeds the rebate limit', () => {
@@ -169,6 +186,83 @@ describe('Loss set-off and carry-forward', () => {
     ]);
     expect(calc(input, 'new').losses?.carryForward).toEqual([]);
   });
+
+  it('carries all unabsorbed house loss, after salary standard deduction and the annual cap', () => {
+    const houseProperty = { type: 'let-out', annualRentReceived: 0, homeLoanInterest: 350000 } as const;
+    expect(calc({ houseProperty }, 'old').losses?.carryForward).toEqual([
+      { incurredIn: 'FY2025-26', kind: 'houseProperty', amount: 350000 },
+    ]);
+    const result = calc({ salary: salary(100000), houseProperty }, 'old');
+    expect(result.deductionsBreakdown.standardDeduction).toBe(50000);
+    expect(result.grossTotalIncome).toBe(50000);
+    expect(result.taxableIncome).toBe(0);
+    expect(result.losses?.carryForward).toEqual([
+      { incurredIn: 'FY2025-26', kind: 'houseProperty', amount: 300000 },
+    ]);
+  });
+
+  it('sets off house loss against special-rate capital gains, but not special-rate VDA', () => {
+    const houseProperty = { type: 'let-out', annualRentReceived: 0, homeLoanInterest: 350000 } as const;
+    const result = calc({ houseProperty, capitalGains: { equitySTCG: 120000 }, vda: { gains: 100000 } }, 'old');
+    expect(result.capitalGains.equitySTCG).toBe(0);
+    expect(result.vda?.tax).toBe(30000);
+    expect(result.losses?.carryForward).toEqual([
+      { incurredIn: 'FY2025-26', kind: 'houseProperty', amount: 230000 },
+    ]);
+    expect(result.losses?.currentYear).toContainEqual({
+      incurredIn: 'FY2025-26', kind: 'houseProperty', against: 'equitySTCG', amount: 120000,
+    });
+    const earlier = calc({ assessmentYear: 'FY2021-22', houseProperty, vda: { gains: 100000 } }, 'old');
+    expect(earlier.grossTotalIncome).toBe(0);
+    expect(earlier.losses?.carryForward[0].amount).toBe(250000);
+  });
+
+  it('caps house loss applied to mixed capital gains and retains the remaining gains', () => {
+    const result = calc({
+      houseProperty: { type: 'let-out', annualRentReceived: 0, homeLoanInterest: 350000 },
+      capitalGains: { otherSTCG: 80000, equitySTCG: 180000, otherLTCG: 100000 },
+    }, 'old');
+    expect(result.capitalGains.otherSTCG).toBe(0);
+    expect(result.capitalGains.equitySTCG).toBe(60000);
+    expect(result.capitalGains.otherLTCG).toBe(100000);
+    expect(result.losses?.carryForward).toEqual([
+      { incurredIn: 'FY2025-26', kind: 'houseProperty', amount: 150000 },
+    ]);
+  });
+
+  it('uses current house loss before brought-forward business loss against business income', () => {
+    const result = calc({
+      businessIncome: { fnoProfitOrLoss: 100000 },
+      houseProperty: { type: 'let-out', annualRentReceived: 0, homeLoanInterest: 100000 },
+      broughtForwardLosses: [{ incurredIn: 'FY2024-25', kind: 'business', amount: 100000 }],
+    }, 'old');
+    expect(result.losses?.currentYear).toContainEqual({
+      incurredIn: 'FY2025-26', kind: 'houseProperty', against: 'business', amount: 100000,
+    });
+    expect(result.losses?.broughtForward).toEqual([]);
+    expect(result.losses?.carryForward).toEqual([
+      { incurredIn: 'FY2024-25', kind: 'business', amount: 100000 },
+    ]);
+  });
+
+  it('limits interest deductions to the proportion of interest remaining after set-off', () => {
+    for (const ageCategory of ['below60', '60to80'] as const) {
+      const result = calc({
+        ageCategory,
+        salary: salary(1000000),
+        otherIncome: { savingsInterest: 50000 },
+        businessIncome: { fnoProfitOrLoss: -50000 },
+      }, 'old');
+      expect(result.deductionsBreakdown.section80TTA_TTB).toBe(0);
+      expect(result.taxableIncome).toBe(950000);
+    }
+    const partial = calc({
+      ageCategory: '60to80',
+      otherIncome: { savingsInterest: 40000, dividendIncome: 60000 },
+      businessIncome: { fnoProfitOrLoss: -50000 },
+    }, 'old');
+    expect(partial.deductionsBreakdown.section80TTA_TTB).toBe(20000);
+  });
 });
 
 describe('Residency and foreign income', () => {
@@ -190,6 +284,55 @@ describe('Residency and foreign income', () => {
       expect(result.taxableIncome).toBe(1800000);
       expect(result.foreign?.foreignTaxCredit).toBe(0);
     }
+  });
+
+  it('bases credit on foreign income remaining after losses and deductions', () => {
+    const fullyOffset = calc({
+      salary: salary(2000000),
+      foreignIncome: [{ country: 'US', head: 'interest', amount: 50000, taxPaid: 20000 }],
+      businessIncome: { fnoProfitOrLoss: -50000 },
+    }, 'old');
+    expect(fullyOffset.foreign?.foreignTaxCredit).toBe(0);
+
+    const deducted = calc({
+      foreignIncome: [{ country: 'US', head: 'salary', amount: 50000, taxPaid: 20000 }],
+      otherIncome: { otherIncome: 2000000 },
+    }, 'old');
+    expect(deducted.foreign?.foreignTaxCredit).toBe(0);
+
+    const partial = calc({
+      salary: salary(2000000),
+      foreignIncome: [{ country: 'US', head: 'dividend', amount: 100000, taxPaid: 50000 }],
+      businessIncome: { fnoProfitOrLoss: -50000 },
+      deductions: { section80C: 100000 },
+    }, 'old');
+    const ordinaryAfterStandard = 2000000 - 50000 + 50000;
+    const remainingForeign = 50000 * (partial.taxableIncome / ordinaryAfterStandard);
+    const indianTax = partial.taxAfterRebate + partial.surcharge + partial.cess;
+    expect(partial.foreign?.foreignTaxCredit).toBeCloseTo(
+      remainingForeign * indianTax / partial.taxableIncome,
+    );
+  });
+
+  it('apportions mixed domestic and foreign interest losses without overstating credit', () => {
+    const result = calc({
+      salary: salary(2000000),
+      otherIncome: { savingsInterest: 50000 },
+      foreignIncome: [{ country: 'US', head: 'interest', amount: 50000, taxPaid: 4000 }],
+      businessIncome: { fnoProfitOrLoss: -50000 },
+    }, 'old');
+    expect(result.deductionsBreakdown.section80TTA_TTB).toBe(10000);
+    expect(result.foreign?.foreignTaxCredit).toBeCloseTo(4000);
+  });
+
+  it('apportions the salary standard deduction across domestic and foreign salary', () => {
+    const result = calc({
+      salary: salary(100000),
+      foreignIncome: [{ country: 'US', head: 'salary', amount: 100000, taxPaid: 10000 }],
+      otherIncome: { otherIncome: 2000000 },
+    }, 'old');
+    expect(result.deductionsBreakdown.standardDeduction).toBe(50000);
+    expect(result.foreign?.foreignTaxCredit).toBeCloseTo(10000);
   });
 
   it('gives no 87A rebate or senior slab to non-residents', () => {

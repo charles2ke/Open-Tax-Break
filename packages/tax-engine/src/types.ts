@@ -942,9 +942,9 @@ export interface LossSetOffBreakdown {
 }
 
 export interface ForeignIncomeBreakdown {
-  /** Foreign income taxed in India; 0 for non-residents and RNOR. */
+  /** Foreign income included in India before set-off and deductions; 0 for non-residents and RNOR. */
   taxableForeignIncome: number;
-  /** Foreign tax credit: the lower of the tax paid abroad and the Indian tax on that income. */
+  /** Estimated credit on foreign income remaining after set-off and deductions. */
   foreignTaxCredit: number;
 }
 
@@ -963,6 +963,7 @@ export interface TaxBreakdown {
   cess: number;
   capitalGains: CapitalGainsBreakdown;
   totalTaxLiability: number;
+  /** Liability divided by ordinary gross income plus outside-slab capital gains and VDA income. */
   effectiveTaxRate: number;
   /**
    * Salary income after the Section 10(13A) HRA exemption (old regime only), before both the

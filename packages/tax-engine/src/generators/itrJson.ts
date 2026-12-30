@@ -111,14 +111,14 @@ function toItdDate(isoDate: string): string {
 
 function salaryTotals(input: TaxCalculationInput) {
   const salary = input.salary;
-  if (!salary) return { gross: 0, basic: 0, allowances: 0, perquisites: 0 };
-  const basic = salary.basic ?? 0;
+  const basic = salary?.basic ?? 0;
   const allowances =
-    (salary.hraReceived ?? 0) +
-    (salary.lta ?? 0) +
-    (salary.specialAllowance ?? 0) +
-    (salary.otherTaxableAllowances ?? 0);
-  return { gross: basic + allowances, basic, allowances, perquisites: 0 };
+    (salary?.hraReceived ?? 0) +
+    (salary?.lta ?? 0) +
+    (salary?.specialAllowance ?? 0) +
+    (salary?.otherTaxableAllowances ?? 0);
+  const perquisites = Math.max(0, input.esopRsu?.perquisiteValue ?? 0);
+  return { gross: basic + allowances + perquisites, basic, allowances, perquisites };
 }
 
 function otherSourcesTotal(input: TaxCalculationInput): number {
@@ -275,13 +275,12 @@ function assertFormCoversIncome(
   breakdown: TaxBreakdown,
 ): void {
   const facts = buildItrRecommenderInput(input, breakdown);
-  const hasEsop = (input.esopRsu?.perquisiteValue ?? 0) > 0;
   const hasUnsupportedBusiness =
     facts.hasBusinessOrProfessionIncome &&
     (form === 'ITR-1' || !facts.isPresumptiveTaxationScheme);
   if (
     hasUnsupportedBusiness ||
-    hasEsop ||
+    facts.hasCapitalGains ||
     facts.hasForeignAssetsOrIncome ||
     facts.hasLossesToCarryForward ||
     facts.isResidentIndividual === false ||
@@ -290,7 +289,8 @@ function assertFormCoversIncome(
     (input.vda?.losses ?? 0) > 0
   ) {
     throw new ItrJsonError(
-      `${form} cannot report the business, crypto, foreign, employer-share or loss details of ` +
+      `${form} cannot report the business, crypto, capital-gains, foreign, employer-share sale ` +
+        'or loss details of ' +
         'this return; prepare ITR-2 or ITR-3 on the e-filing portal.',
     );
   }

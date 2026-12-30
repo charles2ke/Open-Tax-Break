@@ -9,7 +9,7 @@ export const LOSS_CARRY_FORWARD_YEARS: Record<LossKind, number> = {
   houseProperty: 8,
 };
 
-/** Income by head after the set-off, never negative apart from a house property loss. */
+/** Income by head after the set-off. */
 export interface IncomeHeads {
   houseProperty: number;
   otherSources: number;
@@ -27,11 +27,15 @@ export interface LossSetOffInput {
   longTermLoss: number;
   /** House property loss above the annual cap, which can only be carried forward. */
   excessHousePropertyLoss: number;
+  /** Salary after its standard deduction, available for house-property loss set-off. */
+  salaryAfterStandardDeduction?: number;
+  /** Pre-115BBH VDA income, available for house-property loss set-off. */
+  ordinaryVda?: number;
   broughtForward: LossEntry[];
   assessmentYear: AssessmentYear;
 }
 
-type Head = keyof IncomeHeads;
+type Head = keyof IncomeHeads | 'salary' | 'ordinaryVda';
 
 /** Capital gains are reduced highest rate first. */
 const SHORT_TERM_TARGETS: Head[] = ['otherSTCG', 'equitySTCG', 'otherLTCG', 'equityLTCG'];
@@ -58,9 +62,15 @@ function startYear(financialYear: string): number {
  */
 export function applyLossSetOff(input: LossSetOffInput): {
   heads: IncomeHeads;
+  salaryAfterSetOff: number;
+  ordinaryVdaAfterSetOff: number;
   breakdown: LossSetOffBreakdown;
 } {
-  const heads = { ...input.heads };
+  const heads = {
+    ...input.heads,
+    salary: Math.max(0, input.salaryAfterStandardDeduction ?? 0),
+    ordinaryVda: Math.max(0, input.ordinaryVda ?? 0),
+  };
   const currentYear: LossSetOffEntry[] = [];
   const broughtForward: LossSetOffEntry[] = [];
   const carryForward: LossEntry[] = [];
@@ -96,6 +106,8 @@ export function applyLossSetOff(input: LossSetOffInput): {
   heads.speculative = Math.max(0, heads.speculative);
   const businessLoss = Math.max(0, -heads.business);
   heads.business = Math.max(0, heads.business);
+  const houseLoss = Math.max(0, -heads.houseProperty);
+  heads.houseProperty = Math.max(0, heads.houseProperty);
 
   useCurrentYearLoss(Math.max(0, input.shortTermLoss), 'shortTermCapital', SHORT_TERM_TARGETS);
   useCurrentYearLoss(Math.max(0, input.longTermLoss), 'longTermCapital', LONG_TERM_TARGETS);
@@ -106,11 +118,19 @@ export function applyLossSetOff(input: LossSetOffInput): {
     'houseProperty',
     ...SHORT_TERM_TARGETS,
   ]);
-  if (input.excessHousePropertyLoss > 0) {
+  const remainingHouseLoss =
+    absorb(
+      houseLoss,
+      ['salary', 'otherSources', 'business', 'speculative', 'ordinaryVda', ...SHORT_TERM_TARGETS],
+      'houseProperty',
+      input.assessmentYear,
+      currentYear,
+    ) + Math.max(0, input.excessHousePropertyLoss);
+  if (remainingHouseLoss > 0) {
     carryForward.push({
       incurredIn: input.assessmentYear,
       kind: 'houseProperty',
-      amount: input.excessHousePropertyLoss,
+      amount: remainingHouseLoss,
     });
   }
 
@@ -136,5 +156,11 @@ export function applyLossSetOff(input: LossSetOffInput): {
   }
 
   carryForward.sort((a, b) => startYear(a.incurredIn) - startYear(b.incurredIn));
-  return { heads, breakdown: { currentYear, broughtForward, carryForward, expired } };
+  const { salary, ordinaryVda, ...incomeHeads } = heads;
+  return {
+    heads: incomeHeads,
+    salaryAfterSetOff: salary,
+    ordinaryVdaAfterSetOff: ordinaryVda,
+    breakdown: { currentYear, broughtForward, carryForward, expired },
+  };
 }

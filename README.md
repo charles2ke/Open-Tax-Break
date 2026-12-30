@@ -76,19 +76,32 @@ available on the demo.
   an example value and plain-language help, and you can calculate at any point.
 - Uploading the Form 26AS text/CSV export (India) to pre-fill salary, interest, dividend and other
   income together with the TDS and challan payments already made. The file is parsed in the
-  browser and never leaves your device.
+  browser and never leaves your device. Existing VDA sale value and TDS entries are preserved;
+  the statement check reports material differences, including 194S TDS even when total tax paid
+  agrees.
 - Importing Form 16 (the PDF with Part B, including password-protected files, or its text) and the
   AIS/TIS (CSV, or the JSON opened in the portal's AIS Utility), also read only in the browser. They
   fill empty fields, and a statement check lists every difference between what you entered and what
   Form 16, Form 26AS and the AIS report. Scanned PDFs and the encrypted AIS JSON cannot be read. The
-  parsers have been tested on synthetic samples, not on real taxpayers' files.
+  parsers have been tested on synthetic samples, not on real taxpayers' files. AIS rows are never
+  discarded based only on matching details; rows with matching category, source and amount are kept
+  and flagged for review even when their descriptions differ, because those fields do not prove a
+  duplicate.
 - Crypto/VDA gains at 30% (Section 115BBH) with a check of the 1% TDS (Section 194S); F&O, intraday
   and other business income; presumptive income under Sections 44AD/44ADA; and HUF filing.
 - Setting off losses in the year and from earlier years, with a table of what was used, what
-  is carried forward and what expires.
+  is carried forward and what expires. In the old regime, house-property loss is allocated after
+  other current losses and before brought-forward losses, up to ₹2 lakh: salary after standard deduction first,
+  then other sources, business, speculative income, pre-115BBH VDA and capital gains (other STCG,
+  equity STCG, other LTCG, equity LTCG). The rest is carried forward. This fixed allocation is an
+  estimate, not an optimization or a substitute for source-specific tax advice.
 - Residential status (ordinarily resident, RNOR, non-resident), foreign income with a foreign tax
   credit (Schedule FSI), foreign assets (Schedule FA) and ESOP/RSU income. The estimate leaves
   out the surcharge on crypto and capital gains tax, so it is too low for very high incomes.
+  Where source-specific allocations are not supplied, the estimate proportionally attributes
+  losses within each income head, the salary standard deduction across salary sources, and other
+  Chapter VI-A deductions across remaining ordinary income. Actual source allocations and treaty
+  rules may differ.
 - Checks before you file: deduction limits, the regime choice, statement mismatches and missing
   schedules.
 - Planning: tax saved by each remaining deduction, a marginal-rate chart, and a pension what-if for
@@ -104,6 +117,8 @@ available on the demo.
 - Income from house property (self-occupied / let-out) with home loan interest deduction.
 - Income from other sources (interest, dividends).
 - Deductions: Section 80C, 80D, 80CCD(1B), 80TTA/80TTB, 80E, 80G.
+- Effective tax rate uses ordinary income after loss set-off plus special-rate capital gains and
+  VDA income as its denominator, before deductions; the slab tax base is unchanged.
 - Section 87A rebate (including marginal relief above the New Regime rebate limit from
   FY 2023-24), surcharge with marginal relief, and 4% health & education cess.
 - Side-by-side Old vs New regime comparison with a recommendation and savings amount.
@@ -175,7 +190,9 @@ available on the demo.
 - Importing a broker statement as CSV, read entirely in your browser: Indian tradewise realised P&L,
   mutual fund gains, F&O P&L and crypto trades, or a US Form 1099-B. The format is detected from the
   column names through a format registry, so a new layout needs one new entry. These are generic
-  layouts, not tested imports for named brokers.
+  layouts, not tested imports for named brokers. An import updates only the asset classes it covers;
+  imported losses are tracked separately from manual losses, can be replaced by re-importing that
+  class, and are shown separately from the editable manual loss fields.
 - Downloading Form 26AS through the e-filing intermediary when one is configured, instead of
   uploading the file yourself.
 - Showing an international estimate in a second currency using cached European Central Bank
@@ -391,6 +408,8 @@ retrieves the acknowledgement. Set `EFILING_PROVIDER=eri` together with the `ERI
 enable it; the default stays `mock`, so CI, the demo deployment and local development need no
 secrets. The generated ITR JSON is schema-shaped but must be validated against your partner's
 current ITD schema before filing for real.
+The generator includes ESOP/RSU vesting value as salary perquisites, but rejects share-sale gains
+and other income the selected form cannot report rather than silently omitting them.
 
 ## Integrations
 
