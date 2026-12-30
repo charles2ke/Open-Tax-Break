@@ -22,7 +22,12 @@ import {
 import { EFilingError, getEFilingProvider, getEFilingProviderByName } from '../services/efilingProvider';
 import { isEmailConfigured } from '../services/accountEmails';
 import { getMailProvider, MailError } from '../services/mailProvider';
-import { ValidationError, validateItrTaxpayerDetails, validateTaxesPaidBreakdown } from '../validation';
+import {
+  ValidationError,
+  validateItrTaxpayerDetails,
+  validateSavedReturnMetadata,
+  validateTaxesPaidBreakdown,
+} from '../validation';
 
 export const taxReturnsRouter = Router();
 
@@ -49,6 +54,7 @@ taxReturnsRouter.post('/', (req, res, next) => {
     if (typeof result !== 'object' || result === null) {
       throw new ValidationError('result is required');
     }
+    validateSavedReturnMetadata(assessmentYear, reconciliationIssues, effectiveConfig);
     const record = createTaxReturn(
       req.user!.id,
       assessmentYear,

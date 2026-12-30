@@ -172,6 +172,57 @@ describe('saved tax return snapshots', () => {
     expect(listed.body[0].reconciliationIssues).toEqual(reconciliationIssues);
     expect(listed.body[0].effectiveConfig.section80C.cap).toBe(123456);
   });
+
+  it('rejects malformed optional findings and incomplete effective configurations', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const base = {
+      assessmentYear: 'FY2025-26',
+      input: {},
+      result: {},
+    };
+
+    const invalidIssues = await browser.request('POST', '/tax-returns', {
+      ...base,
+      reconciliationIssues: [{ id: 'mismatch-taxPaid', severity: 'error', message: 'Check tax paid.' }],
+    });
+    expect(invalidIssues.status).toBe(400);
+
+    const objectIssues = await browser.request('POST', '/tax-returns', {
+      ...base,
+      reconciliationIssues: {},
+    });
+    expect(objectIssues.status).toBe(400);
+
+    const emptyConfig = await browser.request('POST', '/tax-returns', {
+      ...base,
+      effectiveConfig: {},
+    });
+    expect(emptyConfig.status).toBe(400);
+
+    const incompleteConfig = await browser.request('POST', '/tax-returns', {
+      ...base,
+      effectiveConfig: {
+        assessmentYear: 'FY2025-26',
+        label: 'FY 2025-26',
+        section80C: { cap: 150000 },
+      },
+    });
+    expect(incompleteConfig.status).toBe(400);
+
+    const listed = await browser.request('GET', '/tax-returns');
+    expect(listed.status).toBe(200);
+    expect(listed.body).toHaveLength(0);
+
+    const absentMetadata = await browser.request('POST', '/tax-returns', {
+      ...base,
+      reconciliationIssues: null,
+      effectiveConfig: null,
+    });
+    expect(absentMetadata.status).toBe(201);
+    expect(absentMetadata.body.reconciliationIssues).toBeUndefined();
+    expect(absentMetadata.body.effectiveConfig).toBeUndefined();
+  });
 });
 
 describe('email verification', () => {

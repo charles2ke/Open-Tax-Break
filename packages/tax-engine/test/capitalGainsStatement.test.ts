@@ -151,6 +151,34 @@ describe('parseCapitalGainsStatement', () => {
     expect(summary.india.equityLTCG).toBe(0);
   });
 
+  it('uses explicit asset classes before the F&O format default', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Contract,Expiry,Asset Type,Buy Date,Sell Date,Gain',
+        'GOLD SHARES,,Equity,01-01-2023,01-07-2024,100',
+        'FUND,,Debt Mutual Fund,01-01-2023,01-07-2024,200',
+        'INDEX FUT,,Equity Futures,01-01-2023,01-07-2024,300',
+        'GOLD FUT,,,01-01-2023,01-07-2024,400',
+      ].join('\n'),
+    );
+
+    expect(summary.format).toBe('india-fno');
+    expect(summary.trades.map(({ assetClass, term }) => ({ assetClass, term }))).toEqual([
+      { assetClass: 'equity', term: 'long' },
+      { assetClass: 'other', term: 'short' },
+      { assetClass: 'fno', term: 'short' },
+      { assetClass: 'fno', term: 'short' },
+    ]);
+    expect(summary.india).toEqual({
+      equitySTCG: 0,
+      equityLTCG: 100,
+      otherSTCG: 200,
+      otherLTCG: 0,
+    });
+    expect(summary.trading).toEqual({ fno: 700, intraday: 0 });
+    expect(summary.warnings).toEqual([]);
+  });
+
   it('warns when a row has no holding period and defaults it to short term', () => {
     const summary = parseCapitalGainsStatement(
       ['Symbol,Buy Value,Sell Value', 'ITC,50000,62000'].join('\n'),

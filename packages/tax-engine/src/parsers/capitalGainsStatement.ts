@@ -300,7 +300,13 @@ function classifyAsset(
     if (/intraday|speculative/.test(type) && !/non[ -]?speculative/.test(type)) return 'intraday';
     if (/f\s?&\s?o|\bfno\b|futures|options|derivative|non[ -]?speculative/.test(type)) return 'fno';
   }
-  if (format.defaultAssetClass) return format.defaultAssetClass;
+  if (format.defaultAssetClass) {
+    if (/debt|bond|gilt|liquid|gold|property|land|unlisted|reit|invit|\bother\b/.test(type)) {
+      return 'other';
+    }
+    if (/\bequity\b/.test(type)) return 'equity';
+    return format.defaultAssetClass;
+  }
 
   const declared = `${type} ${cell(row, columns.security) ?? ''}`.toLowerCase();
   if (/debt|bond|gilt|liquid|gold|property|land|unlisted|reit|invit/.test(declared)) return 'other';

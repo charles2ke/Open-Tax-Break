@@ -89,6 +89,136 @@ export class ValidationError extends Error {
   }
 }
 
+/**
+ * Validates the optional snapshot metadata consumed by saved-return filing warnings.
+ * The configuration is a full AssessmentYearConfig, not a partial client-side override.
+ */
+export function validateSavedReturnMetadata(
+  assessmentYear: string,
+  reconciliationIssues: unknown,
+  effectiveConfig: unknown,
+): void {
+  if (reconciliationIssues != null) {
+    if (!Array.isArray(reconciliationIssues)) {
+      throw new ValidationError('reconciliationIssues must be a list');
+    }
+    reconciliationIssues.forEach((value, index) => {
+      const path = `reconciliationIssues[${index}]`;
+      const issue = assertObject(value, path);
+      if (!issue) throw new ValidationError(`${path} must be an object`);
+      if (typeof issue.id !== 'string') {
+        throw new ValidationError(`${path}.id must be text`);
+      }
+      if (issue.severity !== 'warning' && issue.severity !== 'info') {
+        throw new ValidationError(`${path}.severity must be warning or info`);
+      }
+      if (typeof issue.message !== 'string') {
+        throw new ValidationError(`${path}.message must be text`);
+      }
+    });
+  }
+
+  if (effectiveConfig != null) {
+    const config = assertObject(effectiveConfig, 'effectiveConfig');
+    if (!config) throw new ValidationError('effectiveConfig must be an object');
+    if (
+      !listAssessmentYears().includes(config.assessmentYear as AssessmentYear)
+    ) {
+      throw new ValidationError(
+        'effectiveConfig.assessmentYear must be a supported assessment year',
+      );
+    }
+    if (config.assessmentYear !== assessmentYear) {
+      throw new ValidationError('effectiveConfig.assessmentYear must match assessmentYear');
+    }
+    if (typeof config.label !== 'string') {
+      throw new ValidationError('effectiveConfig.label must be text');
+    }
+
+    validateRegimeConfig(config.old, 'effectiveConfig.old');
+    validateRegimeConfig(config.new, 'effectiveConfig.new');
+    validateConfigCap(config.section80C, 'effectiveConfig.section80C');
+    validateConfigCap(config.section80CCD1B, 'effectiveConfig.section80CCD1B');
+    const section80D = assertObject(config.section80D, 'effectiveConfig.section80D');
+    for (const field of [
+      'selfAndFamilyCap',
+      'selfAndFamilySeniorCap',
+      'parentsCap',
+      'parentsSeniorCap',
+    ]) {
+      validateConfigNumber(section80D?.[field], `effectiveConfig.section80D.${field}`);
+    }
+    validateConfigCap(config.section80TTA, 'effectiveConfig.section80TTA');
+    validateConfigCap(config.section80TTB, 'effectiveConfig.section80TTB');
+    const homeLoanInterestCap = assertObject(
+      config.homeLoanInterestCap,
+      'effectiveConfig.homeLoanInterestCap',
+    );
+    validateConfigNumber(
+      homeLoanInterestCap?.selfOccupied,
+      'effectiveConfig.homeLoanInterestCap.selfOccupied',
+    );
+    const capitalGains = assertObject(config.capitalGains, 'effectiveConfig.capitalGains');
+    for (const field of [
+      'equitySTCGRate',
+      'equityLTCGRate',
+      'equityLTCGExemption',
+      'otherLTCGRate',
+    ]) {
+      validateConfigNumber(capitalGains?.[field], `effectiveConfig.capitalGains.${field}`);
+    }
+  }
+}
+
+function validateRegimeConfig(value: unknown, path: string): void {
+  const regime = assertObject(value, path);
+  if (!regime) throw new ValidationError(`${path} must be an object`);
+  const slabs = assertObject(regime.slabs, `${path}.slabs`);
+  if (!slabs) throw new ValidationError(`${path}.slabs must be an object`);
+  for (const ageCategory of VALID_AGE_CATEGORIES) {
+    const ageSlabs = slabs[ageCategory];
+    if (!Array.isArray(ageSlabs) || ageSlabs.length === 0) {
+      throw new ValidationError(`${path}.slabs.${ageCategory} must be a non-empty list`);
+    }
+    ageSlabs.forEach((value, index) => {
+      const slabPath = `${path}.slabs.${ageCategory}[${index}]`;
+      const slab = assertObject(value, slabPath);
+      validateConfigNumber(slab?.from, `${slabPath}.from`);
+      if (slab?.to !== null) validateConfigNumber(slab?.to, `${slabPath}.to`);
+      validateConfigNumber(slab?.rate, `${slabPath}.rate`);
+    });
+  }
+
+  validateConfigNumber(regime.standardDeduction, `${path}.standardDeduction`);
+  const rebate = assertObject(regime.rebate87A, `${path}.rebate87A`);
+  validateConfigNumber(rebate?.incomeLimit, `${path}.rebate87A.incomeLimit`);
+  validateConfigNumber(rebate?.maxAmount, `${path}.rebate87A.maxAmount`);
+  if (rebate?.marginalRelief !== undefined && typeof rebate.marginalRelief !== 'boolean') {
+    throw new ValidationError(`${path}.rebate87A.marginalRelief must be a boolean`);
+  }
+  if (!Array.isArray(regime.surchargeSlabs)) {
+    throw new ValidationError(`${path}.surchargeSlabs must be a list`);
+  }
+  regime.surchargeSlabs.forEach((value: unknown, index: number) => {
+    const slabPath = `${path}.surchargeSlabs[${index}]`;
+    const slab = assertObject(value, slabPath);
+    validateConfigNumber(slab?.threshold, `${slabPath}.threshold`);
+    validateConfigNumber(slab?.rate, `${slabPath}.rate`);
+  });
+  validateConfigNumber(regime.cessRate, `${path}.cessRate`);
+}
+
+function validateConfigCap(value: unknown, path: string): void {
+  const config = assertObject(value, path);
+  validateConfigNumber(config?.cap, `${path}.cap`);
+}
+
+function validateConfigNumber(value: unknown, path: string): void {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new ValidationError(`${path} must be a number`);
+  }
+}
+
 function isNonNegativeNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
