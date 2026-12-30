@@ -1,6 +1,7 @@
 import { compareRegimes, getConfig } from '@tax-break/tax-engine';
 import { describe, expect, it } from 'vitest';
 import { recalculateTaxReturn } from '../src/services/taxReturnCalculation';
+import { ValidationError } from '../src/validation';
 
 const input = {
   assessmentYear: 'FY2026-27',
@@ -36,6 +37,31 @@ describe('recalculateTaxReturn', () => {
   it('rejects invalid client-supplied calculation input', () => {
     expect(() => recalculateTaxReturn({ ...input, ageCategory: 'invalid' }, getConfig)).toThrow(
       'ageCategory',
+    );
+  });
+
+  it('rejects overflow from individually finite salary values', () => {
+    const overflowInput = {
+      ...input,
+      salary: { ...input.salary, basic: Number.MAX_VALUE, specialAllowance: Number.MAX_VALUE },
+    };
+    expect(() => recalculateTaxReturn(overflowInput, getConfig)).toThrow(ValidationError);
+    expect(() => recalculateTaxReturn(overflowInput, getConfig)).toThrow(
+      'Calculated tax result contains a non-finite value',
+    );
+  });
+
+  it('rejects overflow in a nested breakdown even when tax liabilities are finite', () => {
+    const overflowInput = {
+      ...input,
+      capitalGains: { equitySTCG: Number.MAX_VALUE, equityLTCG: Number.MAX_VALUE },
+    };
+    const result = compareRegimes(overflowInput, getConfig('FY2026-27'));
+    expect(Number.isFinite(result.old.totalTaxLiability)).toBe(true);
+    expect(Number.isFinite(result.new.totalTaxLiability)).toBe(true);
+    expect(result.old.capitalGains.totalCapitalGainsIncome).toBe(Infinity);
+    expect(() => recalculateTaxReturn(overflowInput, getConfig)).toThrow(
+      'result.old.capitalGains.totalCapitalGainsIncome',
     );
   });
 

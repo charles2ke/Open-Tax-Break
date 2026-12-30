@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { RegimeComparisonResult, TaxCalculationInput } from '@tax-break/tax-engine';
 import { useAuth } from '../AuthContext';
 import { ApiError, exportExcelUrl, exportPdfUrl, saveTaxReturn } from '../api';
@@ -20,9 +20,28 @@ export function SaveExportActions({
   reviewRequired,
 }: Props) {
   const { user } = useAuth();
-  const [savedId, setSavedId] = useState<number | undefined>();
+  const [saved, setSaved] = useState<
+    { id: number; input: TaxCalculationInput; result: RegimeComparisonResult } | undefined
+  >();
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  const [previousCalculation, setPreviousCalculation] = useState({ input, result });
+  const calculationVersion = useRef(0);
+
+  const calculationChanged =
+    previousCalculation.input !== input || previousCalculation.result !== result;
+  if (calculationChanged) {
+    setPreviousCalculation({ input, result });
+    if (isSaving) setIsSaving(false);
+    if (saved && (saved.input !== input || saved.result !== result)) setSaved(undefined);
+  }
+
+  useLayoutEffect(() => {
+    calculationVersion.current += 1;
+    return () => {
+      calculationVersion.current += 1;
+    };
+  }, [input, result]);
 
   const handleSave = async () => {
     if (!user) {
@@ -31,13 +50,17 @@ export function SaveExportActions({
     }
     setIsSaving(true);
     setError(undefined);
+    const version = calculationVersion.current;
     try {
-      const saved = await saveTaxReturn(input.assessmentYear, undefined, input, result, result);
-      if (!calculationResultsMatch(result, saved.result)) {
-        onChangedResult(saved.result, true);
+      const response = await saveTaxReturn(input.assessmentYear, undefined, input, result, result);
+      if (calculationVersion.current !== version) return;
+      const changed = !calculationResultsMatch(result, response.result);
+      setSaved({ id: response.id, input, result: changed ? response.result : result });
+      if (changed) {
+        onChangedResult(response.result, true);
       }
-      setSavedId(saved.id);
     } catch (err) {
+      if (calculationVersion.current !== version) return;
       const body = err instanceof ApiError ? err.body : undefined;
       if (
         err instanceof ApiError &&
@@ -55,9 +78,11 @@ export function SaveExportActions({
         setError(err instanceof ApiError ? err.message : 'Failed to save calculation');
       }
     } finally {
-      setIsSaving(false);
+      if (calculationVersion.current === version) setIsSaving(false);
     }
   };
+
+  const savedId = saved?.input === input && saved.result === result ? saved.id : undefined;
 
   return (
     <div className="mt-8 rounded-lg border border-slate-200 bg-white p-5 shadow-sm">

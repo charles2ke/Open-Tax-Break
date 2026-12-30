@@ -1,10 +1,12 @@
 import { createApp } from './app';
+import { validateJwtSecret } from './auth/jwt';
 import { closeDb } from './db';
 import { logger } from './services/logger';
 import { getShutdownTimeoutMs } from './shutdown';
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 4000;
 
+validateJwtSecret();
 const shutdownTimeoutMs = getShutdownTimeoutMs();
 const app = createApp();
 

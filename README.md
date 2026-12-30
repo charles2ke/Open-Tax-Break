@@ -284,11 +284,19 @@ provider for the API. For a production API deployment, terminate TLS at a truste
 host's secret store, configure `CORS_ALLOWED_ORIGINS`, and use a persistent `DB_PATH`. Set
 `TRUST_PROXY_HOPS` to the exact number of trusted proxies between clients and Express; do not set it
 to a permissive value such as `true`. `/api/health` checks that the SQLite database can be queried.
+CSRF sessions currently use Express's default in-process memory store without a configured expiry.
+They can accumulate on long-running instances and are not shared across replicas. Before production
+use, configure an expiring shared session store; this repository does not yet provide one.
+Existing OAuth links created before email auto-linking was disabled cannot be distinguished from
+legitimate OAuth-only accounts by the stored records. They require a trusted account-recovery
+process before they can be considered verified; disabling OAuth alone does not revoke existing
+sessions. Account recovery is not currently implemented.
 The server emits JSON startup/shutdown logs and closes its HTTP server and database on SIGINT/SIGTERM.
 `SHUTDOWN_TIMEOUT_MS` defaults to 45 seconds and is increased when needed to cover two outbound
 requests (ERI token acquisition and filing submission), including their retries. Configure the
 hosting platform's termination grace period to exceed the effective shutdown timeout so accepted
-filings can finish and save their acknowledgements.
+filings can finish and save their acknowledgements. A filing response that times out may still have
+been accepted by the intermediary; reconcile its status with the intermediary before resubmitting.
 
 Public signup never grants administrator privileges. After creating the intended admin account, a
 trusted operator can promote it using the SQLite database, for example:

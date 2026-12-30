@@ -30,6 +30,10 @@ function getJwtSecret(): string {
 
 let devSecret: string | undefined;
 
+export function validateJwtSecret(): void {
+  if (process.env.NODE_ENV === 'production') getJwtSecret();
+}
+
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 export function signAuthToken(payload: AuthTokenPayload): string {

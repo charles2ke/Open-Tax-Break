@@ -12,13 +12,27 @@ vi.mock('react', async (importOriginal) => {
     ...react,
     useState: (initial?: unknown) => {
       const index = mocks.index++;
-      if (!(index in mocks.state)) mocks.state[index] = initial;
+      const state = mocks.state;
+      if (!(index in state)) state[index] = initial;
       return [
-        mocks.state[index],
+        state[index],
         (value: unknown) => {
-          mocks.state[index] = value;
+          state[index] = typeof value === 'function' ? value(state[index]) : value;
         },
       ];
+    },
+    useRef: (initial: unknown) => {
+      const index = mocks.index++;
+      if (!(index in mocks.state)) mocks.state[index] = { current: initial };
+      return mocks.state[index];
+    },
+    useLayoutEffect: (effect: () => () => void, deps: unknown[]) => {
+      const index = mocks.index++;
+      const previous = mocks.state[index] as { deps: unknown[]; cleanup: () => void } | undefined;
+      if (!previous || deps.some((dep, i) => dep !== previous.deps[i])) {
+        previous?.cleanup();
+        mocks.state[index] = { deps, cleanup: effect() };
+      }
     },
   };
 });
@@ -198,5 +212,150 @@ describe('save reconciliation', () => {
     expect(reviewButton).toBeDefined();
     void reviewButton!.props.onClick();
     expect(findElements(render(), SaveExportActions)[0].props.reviewRequired).toBe(false);
+  });
+
+  it.each(['saved', 'conflict', 'error'] as const)(
+    'ignores a pending %s response after navigating to a new calculation',
+    async (outcome) => {
+      const input: TaxCalculationInput = {
+        assessmentYear: 'FY2026-27',
+        ageCategory: 'below60',
+        salary: {
+          basic: 1_500_000,
+          hraReceived: 0,
+          rentPaid: 0,
+          cityType: 'metro',
+          lta: 0,
+          specialAllowance: 0,
+        },
+      };
+      const oldResult = compareRegimes(input);
+      const newResult = compareRegimes({
+        ...input,
+        salary: { ...input.salary!, basic: 2_000_000 },
+      });
+      let finishOld!: (value: { id: number; result: RegimeComparisonResult }) => void;
+      let failOld!: (reason: unknown) => void;
+      let finishNew!: (value: { id: number; result: RegimeComparisonResult }) => void;
+      mocks.save
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              finishOld = resolve;
+              failOld = reject;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishNew = resolve;
+            }),
+        );
+      const onUpdateResult = vi.fn();
+      const onBack = vi.fn();
+      const oldView = ResultsView({
+        input,
+        result: oldResult,
+        onUpdateResult,
+        onBack,
+        onRequireLogin: vi.fn(),
+      });
+      const oldSaveProps = findElements(oldView, SaveExportActions)[0].props;
+      mocks.state = [];
+      mocks.index = 0;
+      const oldSave = SaveExportActions(oldSaveProps as Parameters<typeof SaveExportActions>[0]);
+      const pendingOld = findElements(oldSave, 'button')[0].props.onClick();
+      const oldState = mocks.state;
+
+      const nav = (oldView.props.children as unknown[])[0] as { props: { onBack: () => void } };
+      nav.props.onBack();
+      expect(onBack).toHaveBeenCalledOnce();
+      for (const hook of oldState) {
+        if (hook && typeof hook === 'object' && 'cleanup' in hook) {
+          (hook as { cleanup: () => void }).cleanup();
+        }
+      }
+      mocks.state = [];
+      mocks.index = 0;
+      const newView = ResultsView({
+        input,
+        result: newResult,
+        onUpdateResult,
+        onBack,
+        onRequireLogin: vi.fn(),
+      });
+      const newSaveProps = findElements(newView, SaveExportActions)[0].props;
+      mocks.state = [];
+      const renderNewSave = () => {
+        mocks.index = 0;
+        return SaveExportActions(newSaveProps as Parameters<typeof SaveExportActions>[0]);
+      };
+      const pendingNew = findElements(renderNewSave(), 'button')[0].props.onClick();
+      if (outcome === 'saved') finishOld({ id: 7, result: newResult });
+      else if (outcome === 'conflict') {
+        failOld(new ApiError('Changed', 409, { code: 'calculation_changed', result: oldResult }));
+      } else failOld(new Error('Failed'));
+      await pendingOld;
+
+      expect(onUpdateResult).not.toHaveBeenCalled();
+      expect(findElements(renderNewSave(), 'button')[0].props.disabled).toBe(true);
+      expect(findElements(renderNewSave(), 'a')).toHaveLength(0);
+      finishNew({ id: 8, result: newResult });
+      await pendingNew;
+      expect(findElements(renderNewSave(), 'a')).toHaveLength(2);
+    },
+  );
+
+  it('discards a pending save when the displayed calculation changes in place', async () => {
+    let finish!: (value: { id: number; result: RegimeComparisonResult }) => void;
+    mocks.save.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const onChangedResult = vi.fn();
+    const input = { assessmentYear: 'FY2026-27' } as TaxCalculationInput;
+    const first = {} as RegimeComparisonResult;
+    const second = { new: { totalTaxLiability: 42 } } as RegimeComparisonResult;
+    const render = (result: RegimeComparisonResult) => {
+      mocks.index = 0;
+      return SaveExportActions({
+        input,
+        result,
+        onChangedResult,
+        onRequireLogin: vi.fn(),
+        reviewRequired: false,
+      });
+    };
+    const pending = findElements(render(first), 'button')[0].props.onClick();
+    render(second);
+    finish({ id: 7, result: first });
+    await pending;
+    expect(onChangedResult).not.toHaveBeenCalled();
+    expect(findElements(render(second), 'button')[0].props.disabled).toBe(false);
+    expect(findElements(render(second), 'a')).toHaveLength(0);
+  });
+
+  it('clears saved exports when a different calculation is displayed', async () => {
+    const input = { assessmentYear: 'FY2026-27' } as TaxCalculationInput;
+    const first = {} as RegimeComparisonResult;
+    const second = { new: { totalTaxLiability: 42 } } as RegimeComparisonResult;
+    mocks.save.mockResolvedValueOnce({ id: 7, result: first });
+    const render = (result: RegimeComparisonResult) => {
+      mocks.index = 0;
+      return SaveExportActions({
+        input,
+        result,
+        onChangedResult: vi.fn(),
+        onRequireLogin: vi.fn(),
+        reviewRequired: false,
+      });
+    };
+    await findElements(render(first), 'button')[0].props.onClick();
+    expect(findElements(render(first), 'a')).toHaveLength(2);
+    expect(findElements(render(second), 'a')).toHaveLength(0);
+    expect(findElements(render(second), 'button')[0].props.disabled).toBe(false);
+    expect(findElements(render(first), 'a')).toHaveLength(0);
   });
 });
