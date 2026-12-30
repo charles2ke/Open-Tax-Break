@@ -190,12 +190,28 @@ export function calculateTaxForRegime(
 
   const slabs = regimeConfig.slabs[ageCategory];
   const taxBeforeRebate = calculateSlabTax(taxableIncome, slabs);
+  const capitalGainsTax = capitalGains.totalCapitalGainsTax;
+  const vdaTax = vdaIsSpecial ? vda.tax : 0;
 
-  // Section 87A is only available to resident individuals.
+  // Section 87A eligibility includes special-rate income even though the slab tax itself is
+  // calculated only on ordinary/slab-rate income. The rebate remains capped by taxBeforeRebate.
+  const outsideSlabCapitalGains =
+    capitalGains.equitySTCG +
+    capitalGains.equityLTCG +
+    capitalGains.otherLTCG;
+  const rebateEligibilityIncome =
+    taxableIncome +
+    outsideSlabCapitalGains +
+    (vdaIsSpecial ? vda.taxableGains : 0);
   const rebate =
     residency === 'nonResident' || isHuf
       ? 0
-      : calculateRebate87A(taxableIncome, taxBeforeRebate, regimeConfig.rebate87A);
+      : calculateRebate87A(
+          rebateEligibilityIncome,
+          taxBeforeRebate,
+          regimeConfig.rebate87A,
+          capitalGainsTax + vdaTax,
+        );
   const taxAfterRebate = Math.max(0, taxBeforeRebate - rebate);
 
   const { surcharge, marginalRelief } = calculateSurcharge(
@@ -210,10 +226,7 @@ export function calculateTaxForRegime(
 
   // Capital gains taxed under Sections 111A/112/112A are taxed at flat/special rates outside
   // the slab computation above; they are still subject to health & education cess.
-  const capitalGainsTax = capitalGains.totalCapitalGainsTax;
-
   // Section 115BBH tax sits outside the slabs too: no deduction, rebate or set-off reduces it.
-  const vdaTax = vdaIsSpecial ? vda.tax : 0;
   const cess = slabCess + (capitalGainsTax + vdaTax) * regimeConfig.cessRate;
   const foreignTaxCredit = calculateForeignTaxCredit(
     foreignIncome,

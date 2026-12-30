@@ -44,11 +44,18 @@ export function markEmailVerified(id: number): void {
   getDb().prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(id);
 }
 
-/** Sets a new password after an emailed reset, which also proves the address and ends sessions. */
+/** Sets a new password, ends sessions and removes MFA from previously unverified accounts. */
 export function resetPassword(id: number, passwordHash: string): void {
   getDb()
     .prepare(
-      `UPDATE users SET password_hash = ?, email_verified = 1, token_version = token_version + 1
+      `UPDATE users SET password_hash = ?, email_verified = 1,
+         mfa_enabled = CASE WHEN email_verified = 0 THEN 0 ELSE mfa_enabled END,
+         mfa_secret = CASE WHEN email_verified = 0 THEN NULL ELSE mfa_secret END,
+         mfa_last_step = CASE WHEN email_verified = 0 THEN 0 ELSE mfa_last_step END,
+         mfa_recovery_codes = CASE WHEN email_verified = 0 THEN NULL ELSE mfa_recovery_codes END,
+         mfa_failed_attempts = CASE WHEN email_verified = 0 THEN 0 ELSE mfa_failed_attempts END,
+         mfa_locked_until = CASE WHEN email_verified = 0 THEN NULL ELSE mfa_locked_until END,
+         token_version = token_version + 1
        WHERE id = ?`,
     )
     .run(passwordHash, id);

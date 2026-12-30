@@ -26,6 +26,19 @@ describe('Crypto / VDA (Section 115BBH)', () => {
     expect(result.totalTaxLiability).toBe(31200);
   });
 
+  it('does not grant 87A rebate when ordinary income plus VDA gains exceeds the rebate limit', () => {
+    const result = calc({
+      salary: salary(975000),
+      vda: { gains: 500000 },
+    });
+    // Ordinary 9,00,000 after the 75,000 standard deduction: slab tax 30,000. Total 14,00,000 is
+    // 2,00,000 over the limit, more than the 1,80,000 total tax, so there is no marginal relief.
+    expect(result.taxableIncome).toBe(900000);
+    expect(result.taxBeforeRebate).toBeCloseTo(30000);
+    expect(result.rebate).toBe(0);
+    expect(result.totalTaxLiability).toBe(187200);
+  });
+
   it('does not let a crypto loss reduce crypto gains or any other income', () => {
     const base = calc({ salary: salary(2000000), vda: { gains: 100000 } });
     const withLoss = calc({ salary: salary(2000000), vda: { gains: 100000, losses: 90000 } });

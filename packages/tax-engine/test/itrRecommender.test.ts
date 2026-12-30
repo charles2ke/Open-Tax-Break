@@ -1,7 +1,103 @@
 import { describe, expect, it } from 'vitest';
-import { recommendItrForm } from '../src/calculators/itrRecommender';
+import {
+  buildItrRecommenderInput,
+  recommendItrForm,
+} from '../src/calculators/itrRecommender';
+import { calculateTaxForRegime } from '../src';
+import type { TaxCalculationInput } from '../src';
 
 describe('recommendItrForm', () => {
+  it('preserves declared presumptive taxation unless detailed non-presumptive business contradicts it', () => {
+    const declaredPresumptive: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      otherIncomeSources: {
+        hasBusinessOrProfessionIncome: true,
+        isPresumptiveTaxationScheme: true,
+      },
+    };
+    expect(
+      recommendItrForm(
+        buildItrRecommenderInput(
+          declaredPresumptive,
+          calculateTaxForRegime(declaredPresumptive, 'new'),
+        ),
+      ).recommendedForm,
+    ).toBe('ITR-4');
+
+    const contradictory: TaxCalculationInput = {
+      ...declaredPresumptive,
+      businessIncome: { regularProfitOrLoss: 100000 },
+    };
+    expect(
+      recommendItrForm(
+        buildItrRecommenderInput(contradictory, calculateTaxForRegime(contradictory, 'new')),
+      ).recommendedForm,
+    ).toBe('ITR-3');
+  });
+
+  it('uses detailed presumptive business even when declared presumptive is false', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      businessIncome: {
+        presumptive: { scheme: '44AD', digitalReceipts: 500000 },
+      },
+      otherIncomeSources: { isPresumptiveTaxationScheme: false },
+    };
+    expect(
+      recommendItrForm(
+        buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new')),
+      ).recommendedForm,
+    ).toBe('ITR-4');
+  });
+
+  it('does not treat declared non-presumptive business as presumptive due to other receipts', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      businessIncome: {
+        presumptive: { scheme: '44AD', digitalReceipts: 500000 },
+      },
+      otherIncomeSources: {
+        hasBusinessOrProfessionIncome: true,
+        isPresumptiveTaxationScheme: false,
+      },
+    };
+    expect(
+      recommendItrForm(
+        buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new')),
+      ).recommendedForm,
+    ).toBe('ITR-3');
+  });
+
+  it('preserves independently declared disqualifying facts while combining calculated facts', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      otherIncomeSources: {
+        hasForeignAssetsOrIncome: true,
+        isResidentIndividual: false,
+        hasLossesToCarryForward: true,
+        hasMultipleHouseProperties: true,
+        totalIncome: 6000000,
+      },
+    };
+    const facts = buildItrRecommenderInput(
+      input,
+      calculateTaxForRegime(input, 'new'),
+    );
+
+    expect(facts).toMatchObject({
+      hasForeignAssetsOrIncome: true,
+      isResidentIndividual: false,
+      hasLossesToCarryForward: true,
+      hasMultipleHouseProperties: true,
+      totalIncome: 6000000,
+    });
+    expect(recommendItrForm(facts).recommendedForm).toBe('ITR-2');
+  });
+
   it('recommends ITR-1 for simple salary + single house property + other income', () => {
     const result = recommendItrForm({
       hasSalaryIncome: true,

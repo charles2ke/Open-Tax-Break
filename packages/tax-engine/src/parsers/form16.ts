@@ -107,6 +107,13 @@ export function parseForm16Text(text: string): Form16Summary {
         'it. Split your salary in the Salary step to claim the exemption in the old regime.',
     );
   }
+  const section80D = last(rowAmounts(lines, /under section\s*80D\b/i));
+  if (section80D > 0) {
+    warnings.push(
+      'Form 16 reports one aggregate Section 80D deduction, not separate self/family and parent ' +
+        'premiums. Split it into the 80D fields yourself; it was not assigned automatically.',
+    );
+  }
 
   return {
     financialYear:

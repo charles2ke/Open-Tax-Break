@@ -5,6 +5,8 @@ import { generateTotpCode, verifyTotpCode, encodeBase32 } from '../src/auth/totp
 import { findUserByEmail } from '../src/auth/userRepository';
 import { createApp } from '../src/app';
 import { getDb, resetDbForTests } from '../src/db';
+import { getEffectiveConfig, saveConfigOverride } from '../src/db/configRepository';
+import { getConfig } from '@tax-break/tax-engine';
 import { HttpMailProvider, resetMailProviderForTests } from '../src/services/mailProvider';
 
 vi.mock('express-rate-limit', () => ({
@@ -55,7 +57,7 @@ class Browser {
     return {
       status: response.status,
       location: response.headers.get('location'),
-      body: text.startsWith('{') ? JSON.parse(text) : text,
+      body: text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : text,
     };
   }
 
@@ -126,6 +128,50 @@ describe('totp', () => {
   });
 });
 
+describe('saved tax return snapshots', () => {
+  it('round-trips reconciliation findings and exact effective configuration', async () => {
+    const browser = new Browser();
+    await browser.signup();
+
+    const config = structuredClone(getConfig('FY2025-26'));
+    config.section80C = { cap: 123456 };
+    const userId = findUserByEmail(EMAIL)?.id;
+    expect(userId).toBeDefined();
+    saveConfigOverride('FY2025-26', config, userId!);
+
+    const input = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      salary: { basic: 1200000, hraReceived: 0, rentPaid: 0, cityType: 'metro', lta: 0, specialAllowance: 0 },
+      deductions: { section80C: 200000 },
+    };
+    const calculated = await browser.request('POST', '/calculate', input);
+    expect(calculated.status).toBe(200);
+    expect(calculated.body.effectiveConfig).toEqual(getEffectiveConfig('FY2025-26'));
+    expect(calculated.body.effectiveConfig.section80C.cap).toBe(123456);
+
+    const reconciliationIssues = [{
+      id: 'mismatch-taxPaid-Form 26AS',
+      severity: 'warning',
+      message: 'Tax already paid is less than Form 26AS shows.',
+    }];
+    const saved = await browser.request('POST', '/tax-returns', {
+      assessmentYear: 'FY2025-26',
+      input,
+      result: calculated.body,
+      reconciliationIssues,
+      effectiveConfig: calculated.body.effectiveConfig,
+    });
+    expect(saved.status).toBe(201);
+
+    const listed = await browser.request('GET', '/tax-returns');
+    expect(listed.status).toBe(200);
+    expect(listed.body).toHaveLength(1);
+    expect(listed.body[0].reconciliationIssues).toEqual(reconciliationIssues);
+    expect(listed.body[0].effectiveConfig.section80C.cap).toBe(123456);
+  });
+});
+
 describe('email verification', () => {
   it('confirms the address with the emailed link, once', async () => {
     const browser = new Browser();
@@ -169,6 +215,114 @@ describe('password reset', () => {
     expect((await browser.request('GET', '/auth/me')).status).toBe(401);
     expect((await browser.login(OLD_PASSWORD)).status).toBe(400);
     expect((await browser.login(NEW_PASSWORD)).body.user.emailVerified).toBe(true);
+  });
+
+  it('clears unfinished MFA setup on an unverified account', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    expect((await browser.request('POST', '/auth/mfa/setup')).status).toBe(200);
+    expect(findUserByEmail(EMAIL)?.mfa_secret).not.toBeNull();
+
+    const visitor = new Browser();
+    await visitor.request('POST', '/auth/forgot-password', { email: EMAIL });
+    expect(
+      (await visitor.request('POST', '/auth/reset-password', {
+        token: lastToken(),
+        password: NEW_PASSWORD,
+      })).status,
+    ).toBe(200);
+
+    const user = findUserByEmail(EMAIL);
+    expect(user?.mfa_enabled).toBe(0);
+    expect(user?.mfa_secret).toBeNull();
+    expect(user?.mfa_last_step).toBe(0);
+    expect(user?.mfa_recovery_codes).toBeNull();
+  });
+
+  it('removes enabled MFA from an unverified account after password reset', async () => {
+    const squatter = new Browser();
+    await squatter.signup();
+    const { recoveryCodes } = await squatter.enableMfa();
+    const pending = new Browser();
+    expect((await pending.login(OLD_PASSWORD)).body).toEqual({ mfaRequired: true });
+    getDb()
+      .prepare('UPDATE users SET mfa_failed_attempts = 2, mfa_locked_until = ? WHERE email = ?')
+      .run(Date.now() + 60_000, EMAIL);
+
+    const owner = new Browser();
+    await owner.request('POST', '/auth/forgot-password', { email: EMAIL });
+    expect(
+      (await owner.request('POST', '/auth/reset-password', {
+        token: lastToken(),
+        password: NEW_PASSWORD,
+      })).status,
+    ).toBe(200);
+
+    const user = findUserByEmail(EMAIL);
+    expect(user).toMatchObject({
+      email_verified: 1,
+      mfa_enabled: 0,
+      mfa_secret: null,
+      mfa_last_step: 0,
+      mfa_recovery_codes: null,
+      mfa_failed_attempts: 0,
+      mfa_locked_until: null,
+    });
+    expect((await squatter.request('GET', '/auth/me')).status).toBe(401);
+    expect(
+      (await pending.request('POST', '/auth/mfa/verify', { code: recoveryCodes[0] })).status,
+    ).toBe(401);
+    expect((await owner.login(OLD_PASSWORD)).status).toBe(400);
+    expect((await owner.login(NEW_PASSWORD)).body.user).toMatchObject({
+      emailVerified: true,
+      mfaEnabled: false,
+    });
+  });
+
+  it('keeps MFA active on a verified account across a password reset', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    expect((await browser.request('POST', '/auth/verify-email', { token: lastToken() })).status).toBe(
+      200,
+    );
+    const { recoveryCodes } = await browser.enableMfa();
+
+    const visitor = new Browser();
+    await visitor.request('POST', '/auth/forgot-password', { email: EMAIL });
+    expect(
+      (await visitor.request('POST', '/auth/reset-password', {
+        token: lastToken(),
+        password: NEW_PASSWORD,
+      })).status,
+    ).toBe(200);
+
+    expect((await visitor.login(NEW_PASSWORD)).body).toEqual({ mfaRequired: true });
+    expect((await visitor.request('GET', '/auth/me')).status).toBe(401);
+    expect(
+      (await visitor.request('POST', '/auth/mfa/verify', { code: recoveryCodes[0] })).status,
+    ).toBe(200);
+  });
+
+  it('preserves unfinished MFA setup on a verified account', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    expect((await browser.request('POST', '/auth/verify-email', { token: lastToken() })).status).toBe(
+      200,
+    );
+    const { secret } = (await browser.request('POST', '/auth/mfa/setup')).body;
+
+    const visitor = new Browser();
+    await visitor.request('POST', '/auth/forgot-password', { email: EMAIL });
+    expect(
+      (await visitor.request('POST', '/auth/reset-password', {
+        token: lastToken(),
+        password: NEW_PASSWORD,
+      })).status,
+    ).toBe(200);
+    expect((await visitor.login(NEW_PASSWORD)).status).toBe(200);
+    expect(
+      (await visitor.request('POST', '/auth/mfa/enable', { code: generateTotpCode(secret) })).status,
+    ).toBe(200);
   });
 
   it('gives the same answer for an unknown address', async () => {

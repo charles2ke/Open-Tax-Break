@@ -20,6 +20,7 @@ function formatCurrency(amount: number): string {
 }
 
 function applySummary(form: FormState, summary: Form26ASSummary): FormState {
+  const reportsVda = summary.vdaSaleConsideration > 0 || summary.vdaTaxDeducted > 0;
   return {
     ...form,
     salary: {
@@ -33,6 +34,15 @@ function applySummary(form: FormState, summary: Form26ASSummary): FormState {
       otherInterest: summary.interestIncome,
       dividendIncome: summary.dividendIncome,
       otherIncome: summary.otherIncome,
+    },
+    vda: {
+      ...form.vda,
+      ...(reportsVda
+        ? {
+            saleConsideration: summary.vdaSaleConsideration,
+            tdsDeducted: summary.vdaTaxDeducted,
+          }
+        : {}),
     },
     taxAlreadyPaid: summary.totalTaxPaid,
   };

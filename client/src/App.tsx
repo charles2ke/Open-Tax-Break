@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type {
+  AssessmentYearConfig,
   ComparisonCurrency,
   InternationalTaxCalculationInput,
   InternationalTaxResult,
@@ -169,6 +170,9 @@ function AppShell() {
     TaxCalculationInput | InternationalTaxCalculationInput | undefined
   >();
   const [lastSources, setLastSources] = useState<ReconciliationSources | undefined>();
+  const [lastEffectiveConfig, setLastEffectiveConfig] = useState<
+    AssessmentYearConfig | undefined
+  >();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | undefined>();
   const [country, setCountry] = useState<TaxCountry>('india');
@@ -213,10 +217,11 @@ function AppShell() {
     setIsSubmitting(true);
     setErrorMessage(undefined);
     try {
-      const response = await calculateTax(input);
+      const { result: response, effectiveConfig } = await calculateTax(input);
       setResult(response);
       setLastInput(input);
       setLastSources(sources);
+      setLastEffectiveConfig(effectiveConfig);
       setView('results');
     } catch (err) {
       setErrorMessage(
@@ -279,6 +284,7 @@ function AppShell() {
           result={result}
           input={lastInput}
           sources={lastSources}
+          effectiveConfig={lastEffectiveConfig}
           onBack={() => setView('form')}
           onRequireLogin={() => setView('login')}
           onCompareCountries={(annualIncome, currency, usState) => {

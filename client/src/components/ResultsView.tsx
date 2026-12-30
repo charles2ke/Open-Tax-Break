@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import type {
+  AssessmentYearConfig,
   ComparisonCurrency,
   InternationalTaxCalculationInput,
   InternationalTaxResult,
@@ -33,6 +34,7 @@ interface Props {
   input?: TaxCalculationInput | InternationalTaxCalculationInput;
   /** Statements imported into the form, compared with the entries before filing. */
   sources?: ReconciliationSources;
+  effectiveConfig?: AssessmentYearConfig;
   onBack: () => void;
   onRequireLogin?: () => void;
   /** Opens the country comparison for the estimate's gross salary (and US state, if any). */
@@ -122,13 +124,14 @@ function IndiaResultsView({
   result,
   input,
   sources,
+  effectiveConfig,
   onBack,
   onRequireLogin,
   onCompareCountries,
 }: Props & { result: RegimeComparisonResult; input?: TaxCalculationInput }) {
   const issues = useMemo(
-    () => (input ? runPreFilingChecks(input, result, sources) : []),
-    [input, result, sources],
+    () => (input ? runPreFilingChecks(input, result, sources, effectiveConfig ?? null) : []),
+    [input, result, sources, effectiveConfig],
   );
   const { old: oldRegime, new: newRegime, recommendedRegime, savings } = result;
   const recommended = recommendedRegime === 'old' ? oldRegime : newRegime;
@@ -273,10 +276,16 @@ function IndiaResultsView({
 
         {input && <AdvanceTaxAndItrSection input={input} breakdown={recommended} />}
 
-        {input && <PlanningSection input={input} />}
+        {input && <PlanningSection input={input} effectiveConfig={effectiveConfig} />}
 
         {input && onRequireLogin && (
-          <SaveExportActions input={input} result={result} onRequireLogin={onRequireLogin} />
+          <SaveExportActions
+            input={input}
+            result={result}
+            reconciliationIssues={issues.filter((issue) => issue.id.startsWith('mismatch-'))}
+            effectiveConfig={effectiveConfig}
+            onRequireLogin={onRequireLogin}
+          />
         )}
 
         <p className="mt-10 text-xs text-slate-400">

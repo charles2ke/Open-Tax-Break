@@ -26,19 +26,39 @@ function formatRate(rate: number): string {
  * totals of a share report uploaded before it.
  */
 function applyStatement(form: FormState, summary: CapitalGainsStatementSummary): FormState {
-  const hasCapitalGains = Object.values(summary.india).some((total) => total !== 0);
+  const hasEquity = summary.trades.some((trade) => trade.assetClass === 'equity');
+  const hasOther = summary.trades.some((trade) => trade.assetClass === 'other');
+  const imported = toCapitalGainsInput(summary.india);
   const { fno, intraday } = summary.trading;
+  const hasFno = summary.trades.some((trade) => trade.assetClass === 'fno');
+  const hasIntraday = summary.trades.some((trade) => trade.assetClass === 'intraday');
+  const hasVda = summary.trades.some((trade) => trade.assetClass === 'vda');
+  const reportsVdaTds = summary.trades.some(
+    (trade) => trade.assetClass === 'vda' && trade.tds !== undefined,
+  );
+  const reportsVdaProceeds = summary.trades
+    .filter((trade) => trade.assetClass === 'vda')
+    .every((trade) => trade.proceedsReported);
   return {
     ...form,
-    capitalGains: hasCapitalGains
-      ? { ...form.capitalGains, ...toCapitalGainsInput(summary.india) }
+    capitalGains: hasEquity || hasOther
+      ? { ...form.capitalGains, ...imported }
       : form.capitalGains,
     business: {
       ...form.business,
-      ...(fno !== 0 ? { fnoProfitOrLoss: fno } : {}),
-      ...(intraday !== 0 ? { intradayProfitOrLoss: intraday } : {}),
+      ...(hasFno ? { fnoProfitOrLoss: fno } : {}),
+      ...(hasIntraday ? { intradayProfitOrLoss: intraday } : {}),
     },
-    vda: summary.vda.saleConsideration > 0 ? { ...form.vda, ...summary.vda } : form.vda,
+    vda: hasVda
+      ? {
+          ...form.vda,
+          ...summary.vda,
+          saleConsideration: reportsVdaProceeds
+            ? summary.vda.saleConsideration
+            : form.vda.saleConsideration,
+          tdsDeducted: reportsVdaTds ? summary.vda.tdsDeducted : form.vda.tdsDeducted,
+        }
+      : form.vda,
   };
 }
 

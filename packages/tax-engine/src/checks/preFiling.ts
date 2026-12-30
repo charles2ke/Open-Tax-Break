@@ -1,6 +1,6 @@
 import { presumptiveLimit } from '../calculators/business';
 import { getConfig } from '../config';
-import { RegimeComparisonResult, TaxCalculationInput } from '../types';
+import { AssessmentYearConfig, RegimeComparisonResult, TaxCalculationInput } from '../types';
 import { reconcile, ReconciliationSources } from './reconciliation';
 
 export interface PreFilingIssue {
@@ -24,20 +24,25 @@ export function runPreFilingChecks(
   input: TaxCalculationInput,
   result: RegimeComparisonResult,
   sources: ReconciliationSources = {},
+  configOverride?: AssessmentYearConfig | null,
 ): PreFilingIssue[] {
   const issues: PreFilingIssue[] = [];
   const add = (id: string, severity: PreFilingIssue['severity'], message: string) =>
     issues.push({ id, severity, message });
-  const config = getConfig(input.assessmentYear);
+  // undefined preserves the historical bundled-config behavior for existing callers.
+  // null explicitly means "this snapshot had no exact effective configuration".
+  const config = configOverride === null
+    ? undefined
+    : (configOverride ?? getConfig(input.assessmentYear));
   const deductions = input.deductions;
   const recommended = result[result.recommendedRegime];
 
   const section80C = deductions?.section80C ?? 0;
-  if (section80C > config.section80C.cap) {
+  if (config && section80C > config.section80C.cap) {
     add('80c-cap', 'info', `Only ${rupees(config.section80C.cap)} of the ${rupees(section80C)} entered under Section 80C counts.`);
   }
   const section80CCD1B = deductions?.section80CCD1B ?? 0;
-  if (section80CCD1B > config.section80CCD1B.cap) {
+  if (config && section80CCD1B > config.section80CCD1B.cap) {
     add('80ccd1b-cap', 'info', `Only ${rupees(config.section80CCD1B.cap)} of the ${rupees(section80CCD1B)} entered under Section 80CCD(1B) counts.`);
   }
   const claimed =

@@ -49,6 +49,32 @@ const matching: TaxCalculationInput = {
 };
 
 describe('parseAis', () => {
+  it('retains TCS from ignored remittance rows without adding the transaction to income', () => {
+    const summary = parseAis(
+      [
+        'Information Description,Information Source,Amount Reported,TCS Collected',
+        'Remittance to foreign vendor,FOREIGN BANK,500000,25000',
+      ].join('\n'),
+    );
+    expect(summary.records).toHaveLength(0);
+    expect(summary.totals.other).toBe(0);
+    expect(summary.taxDeducted).toBe(25000);
+    expect(summary.warnings[0]).toContain('not income');
+  });
+
+  it('retains credits on distinct ignored rows with the same source and amount', () => {
+    const summary = parseAis(
+      [
+        'Information Description,Information Source,Amount Reported,TCS Collected',
+        'Remittance to foreign vendor,FOREIGN BANK,500000,25000',
+        'Foreign remittance,FOREIGN BANK,500000,25000',
+      ].join('\n'),
+    );
+    expect(summary.records).toHaveLength(0);
+    expect(summary.totals.other).toBe(0);
+    expect(summary.taxDeducted).toBe(50000);
+  });
+
   it('reads the sample CSV into category totals', () => {
     const summary = parseAis(fixture('ais-sample.csv'));
     expect(summary.totals).toMatchObject({
@@ -113,6 +139,14 @@ describe('parseForm16Text', () => {
 
   it('rejects text without Part B', () => {
     expect(() => parseForm16Text('Some other PDF 12345')).toThrow(Form16ParseError);
+  });
+
+  it('warns that aggregate 80D premiums need manual splitting', () => {
+    const summary = parseForm16Text(fixture('form16-sample.txt'));
+    expect(summary.deductions.section80D).toBe(22000);
+    expect(summary.warnings).toEqual(
+      expect.arrayContaining([expect.stringContaining('aggregate Section 80D')]),
+    );
   });
 });
 

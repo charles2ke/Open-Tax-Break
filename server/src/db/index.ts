@@ -83,6 +83,8 @@ function migrate(db: Database.Database): void {
   addColumnIfMissing(db, 'users', 'oauth_subject', 'TEXT');
   addColumnIfMissing(db, 'tax_returns', 'efiling_provider', 'TEXT');
   addColumnIfMissing(db, 'tax_returns', 'efiling_checked_at', 'TEXT');
+  addColumnIfMissing(db, 'tax_returns', 'reconciliation_issues_json', 'TEXT');
+  addColumnIfMissing(db, 'tax_returns', 'effective_config_json', 'TEXT');
   addColumnIfMissing(db, 'users', 'token_version', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'users', 'mfa_enabled', 'INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(db, 'users', 'mfa_secret', 'TEXT');

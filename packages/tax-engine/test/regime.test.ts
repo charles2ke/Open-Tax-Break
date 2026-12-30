@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { calculateTaxForRegime } from '../src/calculators/regime';
+import { compareRegimes } from '../src/calculators/compare';
+import { runPreFilingChecks } from '../src/checks/preFiling';
+import { getConfig } from '../src/config';
 import { TaxCalculationInput } from '../src/types';
 
 describe('calculateTaxForRegime', () => {
@@ -13,6 +16,38 @@ describe('calculateTaxForRegime', () => {
     expect(oldResult.totalTaxLiability).toBe(0);
     expect(newResult.totalTaxLiability).toBe(0);
     expect(oldResult.grossTotalIncome).toBe(0);
+  });
+
+  describe('pre-filing effective configuration', () => {
+    it('uses an exact override and can suppress unknown-snapshot cap warnings', () => {
+      const input: TaxCalculationInput = {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        salary: {
+          basic: 1200000,
+          hraReceived: 0,
+          rentPaid: 0,
+          cityType: 'metro',
+          lta: 0,
+          specialAllowance: 0,
+        },
+        deductions: { section80C: 200000 },
+      };
+      const result = compareRegimes(input);
+      const override = structuredClone(getConfig('FY2025-26'));
+      override.section80C = { cap: 123456 };
+
+      const overrideIssues = runPreFilingChecks(input, result, {}, override);
+      expect(overrideIssues).toContainEqual(
+        expect.objectContaining({
+          id: '80c-cap',
+          message: expect.stringContaining('₹1,23,456'),
+        }),
+      );
+
+      const unknownSnapshotIssues = runPreFilingChecks(input, result, {}, null);
+      expect(unknownSnapshotIssues.some((issue) => issue.id === '80c-cap')).toBe(false);
+    });
   });
 
   it('computes a salary-only case correctly for both regimes (FY2024-25, below 60)', () => {

@@ -51,6 +51,54 @@ describe('parseCapitalGainsStatement', () => {
     expect(summary.us).toEqual({ shortTermGains: -500, longTermGains: 2200 });
   });
 
+  it('detects a supported US 1099-B header layout', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Description,Date acquired,Date sold,Proceeds,Cost or other basis,Term',
+        'AAPL 20 sh,03/12/2024,06/20/2025,"5,400.00","3,200.00",Long term',
+      ].join('\n'),
+    );
+
+    expect(summary.format).toBe('us-1099b');
+    expect(summary.us).toEqual({ shortTermGains: 0, longTermGains: 2200 });
+  });
+
+  it('reads a crypto statement with Coin, Buy Date, Sell Date, Cost, Proceeds and TDS', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Coin,Buy Date,Sell Date,Cost,Proceeds,TDS',
+        'BTC,01-04-2025,01-06-2025,100000,150000,1500',
+      ].join('\n'),
+    );
+
+    expect(summary.format).toBe('india-crypto');
+    expect(summary.vda).toEqual({
+      gains: 50000,
+      losses: 0,
+      saleConsideration: 150000,
+      tdsDeducted: 1500,
+    });
+  });
+
+  it('reads a gain-only crypto report without a TDS column', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Coin,Gain',
+        'BTC,50000',
+      ].join('\n'),
+    );
+
+    expect(summary.format).toBe('india-crypto');
+    expect(summary.trades[0].tds).toBeUndefined();
+    expect(summary.trades[0].proceedsReported).toBe(false);
+    expect(summary.vda).toEqual({
+      gains: 50000,
+      losses: 0,
+      saleConsideration: 0,
+      tdsDeducted: 0,
+    });
+  });
+
   it('reads dates month-first for US statements', () => {
     const [longTerm] = parseCapitalGainsStatement(US_1099B).trades;
 
@@ -98,5 +146,16 @@ describe('parseCapitalGainsStatement', () => {
     expect(() => parseCapitalGainsStatement('hello,world\n1,2')).toThrow(
       CapitalGainsStatementError,
     );
+  });
+
+  it('does not classify Indian proceeds headers as US 1099-B', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Symbol,Purchase Date,Sale Date,Sale Proceeds,Realized P&L',
+        'INFY,10-05-2024,20-08-2024,180000,40000',
+      ].join('\n'),
+    );
+
+    expect(summary.format).toBe('india-broker');
   });
 });

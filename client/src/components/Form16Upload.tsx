@@ -19,8 +19,6 @@ function applyForm16(form: FormState, summary: Form16Summary): FormState {
   const { basic, hraReceived, lta, specialAllowance } = form.salary;
   const salaryIsEmpty = basic + hraReceived + lta + specialAllowance === 0;
   const { deductions } = form;
-  const premiums = deductions.section80D;
-  const has80D = premiums.selfAndFamilyPremium + premiums.parentsPremium > 0;
   return {
     ...form,
     assessmentYear: supportedYear(summary) ?? form.assessmentYear,
@@ -32,9 +30,7 @@ function applyForm16(form: FormState, summary: Form16Summary): FormState {
     deductions: {
       section80C: deductions.section80C || summary.deductions.section80C,
       section80CCD1B: deductions.section80CCD1B || summary.deductions.section80CCD1B,
-      section80D: has80D
-        ? premiums
-        : { ...premiums, selfAndFamilyPremium: summary.deductions.section80D },
+      section80D: deductions.section80D,
       section80E: deductions.section80E || summary.deductions.section80E,
       section80G: deductions.section80G || summary.deductions.section80G,
     },

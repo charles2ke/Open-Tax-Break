@@ -42,6 +42,11 @@ export interface AisSummary {
 
 export class AisParseError extends Error {}
 
+interface IgnoredAisRecord {
+  ignored: true;
+  taxDeducted: number;
+}
+
 /** First match wins, so specific descriptions come before general ones. */
 const CATEGORY_PATTERNS: Array<[AisCategory | 'ignore', RegExp]> = [
   ['ignore', /\bpurchase\b|cash (deposit|withdrawal)|remittance|\bpaid by\b/i],
@@ -78,7 +83,9 @@ function fieldOf(name: string): Field | undefined {
 }
 
 /** Builds a record from named values, or returns undefined when the row carries no amount. */
-function toRecord(entries: Array<[string, string]>): AisRecord | 'ignored' | undefined {
+function toRecord(
+  entries: Array<[string, string]>,
+): AisRecord | IgnoredAisRecord | undefined {
   const text: Partial<Record<Field, string>> = {};
   let amount: { value: number; rank: number } | undefined;
   let taxDeducted = 0;
@@ -99,7 +106,9 @@ function toRecord(entries: Array<[string, string]>): AisRecord | 'ignored' | und
 
   const description = [text.description, text.section].filter(Boolean).join(' ');
   const category = CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(description))?.[0];
-  if (category === 'ignore') return 'ignored';
+  if (category === 'ignore') {
+    return { ignored: true, taxDeducted };
+  }
   return {
     category: category ?? 'other',
     description,
@@ -114,7 +123,7 @@ function normaliseKey(key: string): string {
   return normaliseHeader(key.replace(/([a-z0-9])([A-Z])/g, '$1 $2'));
 }
 
-function readJson(contents: string): Array<AisRecord | 'ignored'> {
+function readJson(contents: string): Array<AisRecord | IgnoredAisRecord> {
   let root: unknown;
   try {
     root = JSON.parse(contents);
@@ -124,7 +133,7 @@ function readJson(contents: string): Array<AisRecord | 'ignored'> {
         'in the AIS Utility and export it as CSV first.',
     );
   }
-  const found: Array<AisRecord | 'ignored'> = [];
+  const found: Array<AisRecord | IgnoredAisRecord> = [];
   const visit = (node: unknown): void => {
     if (Array.isArray(node)) {
       node.forEach(visit);
@@ -148,8 +157,8 @@ function readJson(contents: string): Array<AisRecord | 'ignored'> {
   return found;
 }
 
-function readCsv(contents: string): Array<AisRecord | 'ignored'> {
-  const found: Array<AisRecord | 'ignored'> = [];
+function readCsv(contents: string): Array<AisRecord | IgnoredAisRecord> {
+  const found: Array<AisRecord | IgnoredAisRecord> = [];
   let headers: string[] | undefined;
   for (const line of contents.split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -188,7 +197,7 @@ export function parseAis(contents: string): AisSummary {
   }
 
   const warnings: string[] = [];
-  const ignored = rows.filter((row) => row === 'ignored').length;
+  const ignored = rows.filter((row) => 'ignored' in row).length;
   if (ignored > 0) {
     warnings.push(
       `${ignored} row${ignored === 1 ? '' : 's'} (such as purchases, deposits and remittances) ` +
@@ -198,9 +207,13 @@ export function parseAis(contents: string): AisSummary {
 
   // The same payment is often reported twice: once with the TDS and once by the payer (SFT).
   const records: AisRecord[] = [];
+  let ignoredTaxDeducted = 0;
   let duplicates = 0;
   for (const row of rows) {
-    if (row === 'ignored') continue;
+    if ('ignored' in row) {
+      ignoredTaxDeducted += row.taxDeducted;
+      continue;
+    }
     const twin = row.source
       ? records.find(
           (entry) =>
@@ -235,7 +248,7 @@ export function parseAis(contents: string): AisSummary {
     vda: 0,
     other: 0,
   };
-  let taxDeducted = 0;
+  let taxDeducted = ignoredTaxDeducted;
   let vdaTaxDeducted = 0;
   for (const record of records) {
     totals[record.category] += record.amount;

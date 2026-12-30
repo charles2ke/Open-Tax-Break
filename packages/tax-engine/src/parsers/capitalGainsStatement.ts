@@ -39,6 +39,8 @@ export interface CapitalGainsTrade {
   sellDate?: string;
   /** Sale proceeds, net of charges when the statement reports them net. */
   proceeds: number;
+  /** Whether the statement reported proceeds for this trade. */
+  proceedsReported?: boolean;
   /** Purchase cost (base cost plus acquisition charges) of the units sold. */
   cost: number;
   /** Realised gain (negative for a loss). */
@@ -205,7 +207,9 @@ const FORMATS: CapitalGainsFormatDefinition[] = [
     label: 'US Form 1099-B',
     currency: 'USD',
     dayFirst: false,
-    detect: hasHeader(/cost or other basis|\bproceeds\b|date acquired|date sold|wash sale/),
+    detect: (headers) =>
+      headers.some((header) => /cost or other basis|date acquired|date sold|wash sale/.test(header)) &&
+      headers.some((header) => /\bproceeds\b/.test(header)),
   },
   {
     id: 'india-crypto',
@@ -383,6 +387,7 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
       buyDate,
       sellDate,
       proceeds: proceeds ?? 0,
+      proceedsReported: proceeds !== undefined,
       cost: cost ?? (proceeds !== undefined ? proceeds - gain : 0),
       gain,
       term: term ?? 'short',

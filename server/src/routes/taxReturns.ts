@@ -38,7 +38,8 @@ function loadOwnedTaxReturn(id: number, userId: number) {
 
 taxReturnsRouter.post('/', (req, res, next) => {
   try {
-    const { assessmentYear, label, input, result } = req.body ?? {};
+    const { assessmentYear, label, input, result, reconciliationIssues, effectiveConfig } =
+      req.body ?? {};
     if (typeof assessmentYear !== 'string' || !assessmentYear) {
       throw new ValidationError('assessmentYear is required');
     }
@@ -48,7 +49,15 @@ taxReturnsRouter.post('/', (req, res, next) => {
     if (typeof result !== 'object' || result === null) {
       throw new ValidationError('result is required');
     }
-    const record = createTaxReturn(req.user!.id, assessmentYear, label, input, result);
+    const record = createTaxReturn(
+      req.user!.id,
+      assessmentYear,
+      label,
+      input,
+      result,
+      reconciliationIssues,
+      effectiveConfig,
+    );
     res.status(201).json(serializeTaxReturn(record));
   } catch (err) {
     next(err);
@@ -238,6 +247,12 @@ function serializeTaxReturn(record: ReturnType<typeof getTaxReturnById>) {
     label: record.label,
     input: JSON.parse(record.input_json),
     result: JSON.parse(record.result_json),
+    reconciliationIssues: record.reconciliation_issues_json
+      ? JSON.parse(record.reconciliation_issues_json)
+      : undefined,
+    effectiveConfig: record.effective_config_json
+      ? JSON.parse(record.effective_config_json)
+      : undefined,
     efilingStatus: record.efiling_status,
     efilingAckNumber: record.efiling_ack_number,
     efilingProvider: record.efiling_provider,

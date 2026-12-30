@@ -9,24 +9,46 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { TaxCalculationInput } from '@tax-break/tax-engine';
+import type { AssessmentYearConfig, TaxCalculationInput } from '@tax-break/tax-engine';
 import { calculateMarginalRates, planContributions } from '@tax-break/tax-engine';
 import { formatInr } from '../format';
 
 const STEP = 100000;
 
 /** What the next rupee of income costs, and what the unused deduction limits would save. */
-export function PlanningSection({ input }: { input: TaxCalculationInput }) {
-  const plan = useMemo(() => planContributions(input), [input]);
+export function PlanningSection({
+  input,
+  effectiveConfig,
+}: {
+  input: TaxCalculationInput;
+  effectiveConfig?: AssessmentYearConfig;
+}) {
+  const plan = useMemo(
+    () => (effectiveConfig ? planContributions(input, effectiveConfig) : undefined),
+    [input, effectiveConfig],
+  );
   const marginalRates = useMemo(
     () =>
-      calculateMarginalRates(input, STEP).map((point) => ({
-        extra: `+${point.extraIncome / STEP}L`,
-        'Old Regime': Number(point.oldRegimeRate.toFixed(2)),
-        'New Regime': Number(point.newRegimeRate.toFixed(2)),
-      })),
-    [input],
+      effectiveConfig
+        ? calculateMarginalRates(input, STEP, 20, effectiveConfig).map((point) => ({
+            extra: `+${point.extraIncome / STEP}L`,
+            'Old Regime': Number(point.oldRegimeRate.toFixed(2)),
+            'New Regime': Number(point.newRegimeRate.toFixed(2)),
+          }))
+        : undefined,
+    [input, effectiveConfig],
   );
+  if (!plan || !marginalRates) {
+    return (
+      <section className="mt-10">
+        <h3 className="text-lg font-semibold text-slate-900">What if?</h3>
+        <p className="mt-2 text-sm text-slate-600">
+          Planning calculations are unavailable because this result has no exact effective tax
+          configuration snapshot.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section className="mt-10 space-y-6">

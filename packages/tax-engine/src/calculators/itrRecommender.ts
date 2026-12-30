@@ -13,6 +13,7 @@ export function buildItrRecommenderInput(
   input: TaxCalculationInput,
   breakdown: TaxBreakdown,
 ): ItrRecommenderInput {
+  const declared = input.otherIncomeSources;
   const business = input.businessIncome;
   const hasPresumptive =
     (business?.presumptive?.digitalReceipts ?? 0) > 0 ||
@@ -28,25 +29,41 @@ export function buildItrRecommenderInput(
   const vdaGains = breakdown.vda?.tax ? breakdown.vda.taxableGains : 0;
 
   return {
-    ...input.otherIncomeSources,
-    hasSalaryIncome: breakdown.taxableSalaryIncome > 0,
-    hasSingleHouseProperty: Boolean(input.houseProperty),
+    ...declared,
+    hasSalaryIncome: (declared?.hasSalaryIncome ?? false) || breakdown.taxableSalaryIncome > 0,
+    hasSingleHouseProperty:
+      (declared?.hasSingleHouseProperty ?? false) || Boolean(input.houseProperty),
     hasCapitalGains:
+      (declared?.hasCapitalGains ?? false) ||
       hasVda ||
       Object.values(gains ?? {}).some((amount) => (amount ?? 0) > 0) ||
       (esop?.shortTermGain ?? 0) > 0 ||
       (esop?.longTermGain ?? 0) > 0,
-    hasBusinessOrProfessionIncome: hasPresumptive || hasOtherBusiness,
-    isPresumptiveTaxationScheme: hasPresumptive && !hasOtherBusiness,
+    hasBusinessOrProfessionIncome:
+      (declared?.hasBusinessOrProfessionIncome ?? false) || hasPresumptive || hasOtherBusiness,
+    isPresumptiveTaxationScheme:
+      !hasOtherBusiness &&
+      !(declared?.hasBusinessOrProfessionIncome && declared.isPresumptiveTaxationScheme === false) &&
+      ((declared?.isPresumptiveTaxationScheme ?? false) || hasPresumptive),
     hasForeignAssetsOrIncome:
-      (input.foreignIncome?.length ?? 0) > 0 || (input.foreignAssets?.length ?? 0) > 0,
+      (declared?.hasForeignAssetsOrIncome ?? false) ||
+      (input.foreignIncome?.length ?? 0) > 0 ||
+      (input.foreignAssets?.length ?? 0) > 0,
     hasLossesToCarryForward:
+      (declared?.hasLossesToCarryForward ?? false) ||
       (input.broughtForwardLosses?.length ?? 0) > 0 ||
       (breakdown.losses?.carryForward.length ?? 0) > 0,
-    isHuf: input.taxpayerType === 'huf',
-    isResidentIndividual: (input.residency ?? 'resident') === 'resident',
-    totalIncome: breakdown.taxableIncome + breakdown.capitalGains.totalCapitalGainsIncome -
-      breakdown.capitalGains.otherSTCGAddedToIncome + vdaGains,
+    isHuf: (declared?.isHuf ?? false) || input.taxpayerType === 'huf',
+    isResidentIndividual:
+      (declared?.isResidentIndividual ?? true) &&
+      (input.residency ?? 'resident') === 'resident',
+    totalIncome: Math.max(
+      declared?.totalIncome ?? 0,
+      breakdown.taxableIncome +
+        breakdown.capitalGains.totalCapitalGainsIncome -
+        breakdown.capitalGains.otherSTCGAddedToIncome +
+        vdaGains,
+    ),
   };
 }
 

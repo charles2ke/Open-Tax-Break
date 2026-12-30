@@ -172,7 +172,12 @@ export function createApp() {
       ? getEffectiveConfig(input.assessmentYear)
       : undefined;
     const result = compareRegimes(input, configOverride);
-    return res.json(result);
+    // Preserve the existing public result shape and add config metadata as an optional
+    // sibling field, so older clients can continue reading result.old/result.new.
+    return res.json({
+      ...result,
+      ...(configOverride ? { effectiveConfig: configOverride } : {}),
+    });
   });
 
   // Rate limited like the integrations because the exchange rates may come from the ECB feed.

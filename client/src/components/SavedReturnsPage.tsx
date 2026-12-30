@@ -28,13 +28,23 @@ function formatCurrency(amount: number): string {
 
 /** Problems worth fixing before the saved return is exported or filed. */
 function FilingWarnings({ saved }: { saved: SavedTaxReturn }) {
-  const warnings = runPreFilingChecks(saved.input, saved.result).filter(
-    (issue) => issue.severity === 'warning',
+  const recalculated = runPreFilingChecks(
+    saved.input,
+    saved.result,
+    {},
+    saved.effectiveConfig ?? null,
   );
-  if (warnings.length === 0) return null;
+  const issues = [
+    ...recalculated,
+    ...(saved.reconciliationIssues ?? []).filter(
+      (savedIssue) =>
+        !recalculated.some((issue) => issue.id === savedIssue.id),
+    ),
+  ];
+  if (issues.length === 0) return null;
   return (
     <ul className="mt-3 space-y-1 rounded-md bg-amber-50 p-3 text-xs text-amber-900">
-      {warnings.map((issue) => (
+      {issues.map((issue) => (
         <li key={issue.id}>
           <span className="font-semibold">Check before filing:</span> {issue.message}
         </li>

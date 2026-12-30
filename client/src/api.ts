@@ -1,5 +1,6 @@
 import type {
   AdvanceTaxResult,
+  AssessmentYearConfig,
   CountryTaxComparisonInput,
   CountryTaxComparisonResult,
   Form26ASSummary,
@@ -8,6 +9,7 @@ import type {
   InternationalTaxResult,
   ItrRecommendation,
   ItrRecommenderInput,
+  PreFilingIssue,
   RegimeComparisonResult,
   TaxCalculationInput,
 } from '@tax-break/tax-engine';
@@ -16,6 +18,7 @@ import {
   calculateInternationalTax,
   compareCountryTaxes as compareCountryTaxesLocally,
   compareRegimes,
+  getConfig,
   recommendItrForm,
 } from '@tax-break/tax-engine';
 
@@ -68,21 +71,46 @@ function calculateLocally(
 
 export async function calculateTax(
   input: TaxCalculationInput | InternationalTaxCalculationInput,
-): Promise<RegimeComparisonResult | InternationalTaxResult> {
+): Promise<{
+  result: RegimeComparisonResult | InternationalTaxResult;
+  effectiveConfig?: AssessmentYearConfig;
+}> {
   if (import.meta.env.VITE_CALCULATION_MODE === 'local') {
-    return calculateLocally(input);
+    const result = calculateLocally(input);
+    return {
+      result,
+      effectiveConfig:
+        'assessmentYear' in input && !('country' in input)
+          ? getConfig(input.assessmentYear)
+          : undefined,
+    };
   }
 
   try {
-    return await request<RegimeComparisonResult | InternationalTaxResult>('/api/calculate', {
+    type ServerResponse = (RegimeComparisonResult | InternationalTaxResult) & {
+      effectiveConfig?: AssessmentYearConfig;
+    };
+    const response = await request<ServerResponse>('/api/calculate', {
       method: 'POST',
       body: JSON.stringify(input),
     });
+    const { effectiveConfig, ...result } = response;
+    return {
+      result: result as RegimeComparisonResult | InternationalTaxResult,
+      effectiveConfig,
+    };
   } catch (error) {
     if (!(error instanceof ApiError) || error.status === 404) {
       // Network error (e.g. offline or static hosting without a backend) or a
-      // missing /api/calculate route both fall back to local calculation.
-      return calculateLocally(input);
+      // missing /api/calculate route both fall back to local calculation. The server
+      // override is unavailable in these paths, while local bundled rules are known exactly.
+      return {
+        result: calculateLocally(input),
+        effectiveConfig:
+          'assessmentYear' in input && !('country' in input)
+            ? getConfig(input.assessmentYear)
+            : undefined,
+      };
     }
     throw error;
   }
@@ -251,6 +279,8 @@ export interface SavedTaxReturn {
   label: string | null;
   input: TaxCalculationInput;
   result: RegimeComparisonResult;
+  reconciliationIssues?: PreFilingIssue[];
+  effectiveConfig?: AssessmentYearConfig;
   efilingStatus: string | null;
   efilingAckNumber: string | null;
   efilingProvider?: string | null;
@@ -264,10 +294,19 @@ export async function saveTaxReturn(
   label: string | undefined,
   input: TaxCalculationInput,
   result: RegimeComparisonResult,
+  reconciliationIssues?: PreFilingIssue[],
+  effectiveConfig?: AssessmentYearConfig,
 ): Promise<SavedTaxReturn> {
   return request('/api/tax-returns', {
     method: 'POST',
-    body: JSON.stringify({ assessmentYear, label, input, result }),
+    body: JSON.stringify({
+      assessmentYear,
+      label,
+      input,
+      result,
+      reconciliationIssues,
+      effectiveConfig,
+    }),
   });
 }
 

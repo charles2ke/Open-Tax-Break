@@ -33,6 +33,10 @@ export interface Form26ASSummary {
   advanceAndSelfAssessmentTax: number;
   /** TDS/TCS plus challan payments, i.e. total tax already paid for the year. */
   totalTaxPaid: number;
+  /** VDA sale consideration reported under section 194S. */
+  vdaSaleConsideration: number;
+  /** TDS reported under section 194S, included in totalTaxPaid. */
+  vdaTaxDeducted: number;
   /** Per-section totals in the order they were first seen. */
   sections: Form26ASSectionTotal[];
 }
@@ -42,10 +46,19 @@ const INTEREST_SECTIONS = new Set(['193', '194A']);
 const DIVIDEND_SECTIONS = new Set(['194', '194K']);
 /**
  * Sections whose "amount paid" is not income of the taxpayer, such as a property
- * sale price (194IA), rent paid by the taxpayer (194IB) or a cash withdrawal
- * (194N). Their TDS still counts towards the tax already paid.
+ * sale price (194IA), rent paid by the taxpayer (194IB), a cash withdrawal
+ * (194N), or VDA consideration (194S). Their TDS still counts towards the tax already paid.
  */
-const NON_INCOME_SECTIONS = new Set(['194IA', '194IB', '194N', '206C', '206CB', '206CQ', '206CR']);
+const NON_INCOME_SECTIONS = new Set([
+  '194IA',
+  '194IB',
+  '194N',
+  '194S',
+  '206C',
+  '206CB',
+  '206CQ',
+  '206CR',
+]);
 
 const SECTION_CODE = /^19[0-9]-?[A-Z]{0,2}$|^206C[A-Z]?$/;
 const AMOUNT = /^-?\d{1,3}(?:,\d{2,3})*(?:\.\d+)?$|^-?\d+(?:\.\d+)?$/;
@@ -146,11 +159,17 @@ export function parseForm26AS(contents: string): Form26ASSummary {
     otherIncome: 0,
     advanceAndSelfAssessmentTax,
     totalTaxPaid: advanceAndSelfAssessmentTax,
+    vdaSaleConsideration: 0,
+    vdaTaxDeducted: 0,
     sections,
   };
 
   for (const entry of sections) {
     summary.totalTaxPaid += entry.taxDeducted;
+    if (entry.section === '194S') {
+      summary.vdaSaleConsideration += entry.amountPaid;
+      summary.vdaTaxDeducted += entry.taxDeducted;
+    }
     if (SALARY_SECTIONS.has(entry.section)) {
       summary.salaryIncome += entry.amountPaid;
     } else if (INTEREST_SECTIONS.has(entry.section)) {

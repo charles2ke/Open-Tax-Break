@@ -312,8 +312,10 @@ See `server/.env.example` for the full list with descriptions. Key variables:
   and open the links from the server log.
 - An unconfirmed email does not block the app, but when mail is configured it must be confirmed
   before a saved return can be emailed.
-- A password reset ends every session and leaves two-step verification on. If a user loses both
-  the authenticator and the recovery codes, there is no self-service way back in.
+- A password reset ends every session. It preserves two-step verification for accounts whose email
+  was already confirmed, but clears it for previously unconfirmed accounts to protect the mailbox
+  owner. If a verified user loses both the authenticator and recovery codes, there is no
+  self-service way back in.
 - Two-step verification also applies to Google and GitHub sign-in, for users who turned it on.
 - Signing in with Google or GitHub to a password account whose email was never confirmed removes that
   account's password, sessions and two-step verification, so nobody can claim an address in advance.
