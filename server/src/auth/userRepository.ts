@@ -5,6 +5,7 @@ export interface UserRecord {
   email: string;
   password_hash: string;
   role: 'user' | 'admin';
+  token_version: number;
   /** Name of the OAuth provider the account was created with, when it was not a password signup. */
   oauth_provider: string | null;
   /** Stable account identifier at the OAuth provider. */
@@ -39,16 +40,17 @@ export function createUser(email: string, passwordHash: string, role: 'user' | '
   return findUserById(Number(result.lastInsertRowid)) as UserRecord;
 }
 
-/**
- * Finds the account for an OAuth sign-in, linking the provider to an existing account with the
- * same (provider-verified) email address, and creating the account on first sign-in.
- */
+export function revokeUserTokens(userId: number): void {
+  getDb().prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(userId);
+}
+
+/** Finds an OAuth account or creates a regular account; existing emails are never auto-linked. */
 export function findOrCreateOAuthUser(
   provider: string,
   subject: string,
   email: string,
   unusablePasswordHash: string,
-): UserRecord {
+): UserRecord | undefined {
   const db = getDb();
   const existingBySubject = db
     .prepare('SELECT * FROM users WHERE oauth_provider = ? AND oauth_subject = ?')
@@ -56,26 +58,13 @@ export function findOrCreateOAuthUser(
   if (existingBySubject) return existingBySubject;
 
   const existingByEmail = findUserByEmail(email);
-  if (existingByEmail) {
-    db.prepare('UPDATE users SET oauth_provider = ?, oauth_subject = ? WHERE id = ?').run(
-      provider,
-      subject,
-      existingByEmail.id,
-    );
-    return findUserById(existingByEmail.id) as UserRecord;
-  }
+  if (existingByEmail) return undefined;
 
-  const role = countUsers() === 0 ? 'admin' : 'user';
   const result = db
     .prepare(
       `INSERT INTO users (email, password_hash, role, oauth_provider, oauth_subject)
-       VALUES (?, ?, ?, ?, ?)`,
+       VALUES (?, ?, 'user', ?, ?)`,
     )
-    .run(email.toLowerCase(), unusablePasswordHash, role, provider, subject);
+    .run(email.toLowerCase(), unusablePasswordHash, provider, subject);
   return findUserById(Number(result.lastInsertRowid)) as UserRecord;
-}
-
-export function countUsers(): number {
-  const row = getDb().prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
-  return row.count;
 }

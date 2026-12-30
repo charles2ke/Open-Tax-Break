@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from 'express';
+import { JsonWebTokenError } from 'jsonwebtoken';
 import { AUTH_COOKIE_NAME, verifyAuthToken } from './jwt';
 import { findUserById, toPublicUser, PublicUser } from './userRepository';
 
@@ -14,14 +15,16 @@ declare global {
 export function attachUser(req: Request, _res: Response, next: NextFunction): void {
   const token = req.cookies?.[AUTH_COOKIE_NAME];
   if (!token) return next();
+  let payload;
   try {
-    const payload = verifyAuthToken(token);
-    const user = findUserById(payload.userId);
-    if (user) {
-      req.user = toPublicUser(user);
-    }
-  } catch {
-    // Invalid/expired token - treat request as unauthenticated.
+    payload = verifyAuthToken(token);
+  } catch (err) {
+    if (err instanceof JsonWebTokenError) return next();
+    return next(err);
+  }
+  const user = findUserById(payload.userId);
+  if (user && (payload.tokenVersion ?? 0) === user.token_version) {
+    req.user = toPublicUser(user);
   }
   next();
 }

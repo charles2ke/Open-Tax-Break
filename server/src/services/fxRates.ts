@@ -10,6 +10,7 @@
 
 import { INDICATIVE_EXCHANGE_RATES } from '@tax-break/tax-engine';
 import { getDb } from '../db';
+import { logger } from './logger';
 import { httpRequestText } from './http';
 
 /** Currencies used by the countries the calculator supports. */
@@ -111,11 +112,7 @@ export class EcbFxRatesProvider implements FxRatesProvider {
       cacheRates(snapshot);
       return snapshot;
     } catch (error) {
-      // eslint-disable-next-line no-console
-      console.warn(
-        `[integrations] exchange rates: live feed unavailable (${(error as Error).message}); ` +
-          'falling back to the cached snapshot.',
-      );
+      logger.warn('fx_rates.fallback', { errorName: (error as Error).name });
       return cached ?? readCachedRates() ?? staticSnapshot();
     }
   }

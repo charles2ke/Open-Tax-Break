@@ -4,10 +4,10 @@ import { AUTH_COOKIE_MAX_AGE_MS, AUTH_COOKIE_NAME, signAuthToken } from '../auth
 import { requireAuth } from '../auth/middleware';
 import { hashPassword, verifyPassword } from '../auth/password';
 import {
-  countUsers,
   createUser,
   findOrCreateOAuthUser,
   findUserByEmail,
+  revokeUserTokens,
   toPublicUser,
 } from '../auth/userRepository';
 import {
@@ -46,13 +46,15 @@ authRouter.post('/signup', async (req, res, next) => {
       throw new ValidationError('An account with this email already exists');
     }
 
-    // The very first registered account is granted the admin role so the admin config panel is
-    // reachable without manual database access.
-    const role = countUsers() === 0 ? 'admin' : 'user';
     const passwordHash = await hashPassword(password);
-    const user = createUser(email, passwordHash, role);
+    const user = createUser(email, passwordHash);
 
-    const token = signAuthToken({ userId: user.id, email: user.email, role: user.role });
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.token_version,
+    });
     res.cookie(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
@@ -77,7 +79,12 @@ authRouter.post('/login', async (req, res, next) => {
       throw new ValidationError('Invalid email or password');
     }
 
-    const token = signAuthToken({ userId: user.id, email: user.email, role: user.role });
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.token_version,
+    });
     res.cookie(AUTH_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
@@ -90,7 +97,8 @@ authRouter.post('/login', async (req, res, next) => {
   }
 });
 
-authRouter.post('/logout', (_req, res) => {
+authRouter.post('/logout', (req, res) => {
+  if (req.user) revokeUserTokens(req.user.id);
   res.clearCookie(AUTH_COOKIE_NAME);
   res.status(204).send();
 });
@@ -169,8 +177,19 @@ authRouter.get('/oauth/:provider/callback', async (req, res, next) => {
       profile.email,
       unusablePasswordHash,
     );
+    if (!user) {
+      throw new OAuthError(
+        'An account with this email already exists. Sign in with that account instead.',
+        409,
+      );
+    }
 
-    const token = signAuthToken({ userId: user.id, email: user.email, role: user.role });
+    const token = signAuthToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.token_version,
+    });
     res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions());
     res.redirect(process.env.OAUTH_SUCCESS_REDIRECT_URL ?? '/');
   } catch (err) {

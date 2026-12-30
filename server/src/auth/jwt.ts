@@ -1,10 +1,12 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import { logger } from '../services/logger';
 
 export interface AuthTokenPayload {
   userId: number;
   email: string;
   role: 'user' | 'admin';
+  tokenVersion?: number;
 }
 
 /**
@@ -21,15 +23,16 @@ function getJwtSecret(): string {
   }
   if (!devSecret) {
     devSecret = crypto.randomBytes(32).toString('hex');
-    // eslint-disable-next-line no-console
-    console.warn(
-      'JWT_SECRET is not set; using an ephemeral development secret. Set JWT_SECRET for stable sessions.',
-    );
+    logger.warn('auth.ephemeral_jwt_secret');
   }
   return devSecret;
 }
 
 let devSecret: string | undefined;
+
+export function validateJwtSecret(): void {
+  if (process.env.NODE_ENV === 'production') getJwtSecret();
+}
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 

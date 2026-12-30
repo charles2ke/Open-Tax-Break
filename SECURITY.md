@@ -2,20 +2,14 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+Only the latest stable tagged release and the current `main` branch receive security updates.
+Previous releases are unsupported; update to the latest release before reporting a vulnerability.
 
 ## Reporting a Vulnerability
 
-Use this section to tell people how to report a vulnerability.
+Please use GitHub's **Report a vulnerability** option on the repository's Security tab to submit a
+private report. Do not disclose exploitable details in a public issue. Include the affected commit
+or release, impact, and reproduction steps where safe to do so.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+The maintainers aim to acknowledge reports within five business days and will share the next steps
+and remediation status through the private report.

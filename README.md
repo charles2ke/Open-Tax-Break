@@ -177,7 +177,7 @@ later by a mobile app or any other consumer, without duplicating tax logic.
 
 ### Prerequisites
 
-- Node.js 22+ (required by `better-sqlite3` 13)
+- Node.js `^22.18.0`, `^24.0.0`, or `>=26.0.0` (required by the locked tools and `better-sqlite3` 13)
 - npm 10+
 
 ### Install
@@ -185,10 +185,11 @@ later by a mobile app or any other consumer, without duplicating tax logic.
 From the repository root:
 
 ```bash
-npm install
+npm ci
 ```
 
-This installs dependencies for all workspaces (`packages/tax-engine`, `server`, `client`).
+This installs the exact dependency versions recorded in `package-lock.json` for all workspaces
+(`packages/tax-engine`, `server`, `client`).
 
 ### Run the tax-engine tests
 
@@ -221,16 +222,24 @@ server creates a local SQLite database (see `DB_PATH`) with the required tables.
 - `POST /api/itr-recommendation` — returns a recommended ITR form (ITR-1 to ITR-4) with a
   rationale, based on declared income sources.
 - `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` —
-  account management. Sessions are tracked via an httpOnly JWT cookie. The very first account
-  created is automatically granted the `admin` role.
+  account management. Sessions are tracked via an httpOnly JWT cookie. New accounts are always
+  regular users; a trusted operator must provision admin access directly in the database.
 - `POST /api/tax-returns`, `GET /api/tax-returns`, `GET /api/tax-returns/:id`,
   `DELETE /api/tax-returns/:id` — save, list, fetch, and delete a calculation against the
   authenticated user's account (requires login).
+  The server recalculates using current configuration and ignores the supplied `result`.
+  The UI supplies an optional `expectedResult`; if it differs from the current calculation,
+  the server returns 409 with the current result and saves nothing. Review the updated result
+  and save again. Older callers without `expectedResult` continue to save as before.
+  With an older server that does not support this check, a changed result can already be saved;
+  the results page warns the user and asks for review before showing download links.
 - `GET /api/tax-returns/:id/export/pdf`, `GET /api/tax-returns/:id/export/xlsx` — download a saved
   calculation as a PDF or Excel file.
 - `POST /api/tax-returns/:id/efile` — submits a saved return through the configured e-filing
   provider (**simulated** by default; see [E-filing integration](#e-filing-integration)). Accepts an
-  optional `taxpayer` object (PAN, surname, date of birth) used to generate the ITR JSON.
+  optional `taxpayer` object (PAN, surname, date of birth) used to generate the ITR JSON. If the
+  current calculation differs from the saved result, filing returns 409 and requires recalculation,
+  review, and a new save.
 - `GET /api/tax-returns/:id/efile-status` — re-reads the filing status from the provider.
 - `POST /api/tax-returns/:id/email` — emails the PDF export to the signed-in user.
 - `GET /api/auth/oauth/providers`, `GET /api/auth/oauth/:provider/start`,
@@ -255,6 +264,7 @@ See `server/.env.example` for the full list with descriptions. Key variables:
 | ------------------------ | ------------------------------------------------------------------------------------------------------ |
 | `PORT`                  | Port the Express server listens on (default `4000`).                                                 |
 | `CORS_ALLOWED_ORIGINS`  | Comma-separated list of allowed origins.                                                              |
+| `TRUST_PROXY_HOPS`      | Exact number of trusted reverse-proxy hops (default `0`).                                             |
 | `DB_PATH`               | Path to the SQLite database file (default `server/data/tax-break.sqlite3`).                          |
 | `JWT_SECRET`            | Secret used to sign auth JWTs. **Required** in production; auto-generated per process in development. |
 | `SESSION_SECRET`        | Secret used to sign the CSRF session cookie (session holds no auth state). **Required** in production; auto-generated per process in development. |
@@ -265,7 +275,42 @@ See `server/.env.example` for the full list with descriptions. Key variables:
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Enable Google sign-in. Leave blank to disable.                                   |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Enable GitHub sign-in. Leave blank to disable.                                   |
 | `OAUTH_REDIRECT_BASE_URL` / `OAUTH_SUCCESS_REDIRECT_URL` | Public base URL of the API (used to build the callback URI) and the page users land on after signing in. |
-| `HTTP_TIMEOUT_MS`       | Timeout applied to every outbound integration request (default `10000`).                              |
+| `HTTP_TIMEOUT_MS`       | Timeout applied to every outbound integration request (default `10000`); must keep the full e-filing retry budget within Node's timer limit. |
+| `SHUTDOWN_TIMEOUT_MS`   | Maximum SIGINT/SIGTERM drain time (default `45000`, raised as needed to cover the e-filing retry budget); values above Node's timer limit prevent startup. The host's termination grace period must be longer. |
+
+### Deploying the API
+
+The repository deploys the static client to GitHub Pages; it does not select or provision a hosting
+provider for the API. For a production API deployment, terminate TLS at a trusted proxy, set
+`NODE_ENV=production`, provide strong unique `JWT_SECRET` and `SESSION_SECRET` values through the
+host's secret store, configure `CORS_ALLOWED_ORIGINS`, and use a persistent `DB_PATH`. Set
+`TRUST_PROXY_HOPS` to the exact number of trusted proxies between clients and Express; do not set it
+to a permissive value such as `true`. `/api/health` checks that the SQLite database can be queried.
+CSRF sessions currently use Express's default in-process memory store without a configured expiry.
+They can accumulate on long-running instances and are not shared across replicas. Before production
+use, configure an expiring shared session store; this repository does not yet provide one.
+Existing OAuth links created before email auto-linking was disabled cannot be distinguished from
+legitimate OAuth-only accounts by the stored records. They require a trusted account-recovery
+process before they can be considered verified; disabling OAuth alone does not revoke existing
+sessions. Account recovery is not currently implemented.
+The server emits JSON startup/shutdown logs and closes its HTTP server and database on SIGINT/SIGTERM.
+`SHUTDOWN_TIMEOUT_MS` defaults to 45 seconds and is increased when needed to cover two outbound
+requests (ERI token acquisition and filing submission), including their retries. Configure the
+hosting platform's termination grace period to exceed the effective shutdown timeout so accepted
+filings can finish and save their acknowledgements. A filing response that times out may still have
+been accepted by the intermediary; reconcile its status with the intermediary before resubmitting.
+
+Public signup never grants administrator privileges. After creating the intended admin account, a
+trusted operator can promote it using the SQLite database, for example:
+
+```bash
+sqlite3 "$DB_PATH" "UPDATE users SET role = 'admin' WHERE email = 'admin@example.com';"
+```
+
+Back up the database before changing roles and verify that the command changed only the intended
+account. Keep database backup, restore, monitoring, and rollback procedures in the hosting
+provider's operational runbook; this repository does not provision a backend host or staging
+environment.
 
 ### Run the frontend client
 
@@ -290,7 +335,10 @@ npm run lint
   auth, pdfkit + exceljs for export
 - **Tax engine:** Standalone TypeScript package, unit tested with Vitest
 - **CI/CD:** GitHub Actions (lint + build + test on every PR, plus GitHub Pages deployment for
-  the client)
+  the client, npm audit, CodeQL, and weekly Dependabot updates)
+
+The exact readiness status and limitations are tracked in
+[Production readiness](#production-readiness).
 
 ## GitHub Pages
 
@@ -336,8 +384,10 @@ client-credentials token exchange, uploads the ITR JSON generated by
 `packages/tax-engine/src/generators/itrJson.ts` (ITR-1 and ITR-4), polls the filing status and
 retrieves the acknowledgement. Set `EFILING_PROVIDER=eri` together with the `ERI_*` credentials to
 enable it; the default stays `mock`, so CI, the demo deployment and local development need no
-secrets. The generated ITR JSON is schema-shaped but must be validated against your partner's
-current ITD schema before filing for real.
+secrets. Live Form 26AS/AIS downloads are deliberately disabled until the integration verifies
+taxpayer-specific authorization; server-wide ERI credentials alone do not prove consent. The
+generated ITR JSON is schema-shaped but must be validated against your partner's current ITD schema
+before filing for real.
 
 ## Integrations
 
@@ -349,7 +399,7 @@ corresponding controls when they are not.
 | Integration          | Default (no secrets)            | Real implementation                                                        |
 | -------------------- | ------------------------------- | -------------------------------------------------------------------------- |
 | E-filing             | `MockEFilingProvider`            | `EriEFilingProvider` against a licensed ERI/GSP partner API                 |
-| Form 26AS / AIS      | Manual file upload               | Downloaded through the same ERI channel and parsed with `parseForm26AS`     |
+| Form 26AS / AIS      | Manual file upload               | Disabled until taxpayer-specific ERI authorization is verified              |
 | Exchange rates       | Built-in static table            | European Central Bank daily reference rates, cached for the day in SQLite   |
 | Advance tax payment  | —                               | Deep link to the official e-Pay Tax challan (no payment is handled here)    |
 | Sign-in              | Email + password                 | Google and GitHub OAuth authorization-code flow                             |
@@ -365,3 +415,31 @@ are only ever read from environment variables.
 Live e-filing without an ERI/GSP agreement (the provider seam and ITR JSON generator are in place,
 but the credentials are a registration process), account-aggregator/Plaid-style bank links, email
 verification/password reset, and multi-factor authentication are not part of this version.
+
+## Production readiness
+
+This repository contains a browser-based tax-estimation demo and an optional Express/SQLite API.
+This checklist distinguishes repository controls from deployment controls that require an
+operator or a hosting/monitoring provider.
+
+| Checklist item | Status |
+| --- | --- |
+| Update dependencies to current stable versions | Done for direct dependencies. TypeScript is pinned to 6.0.3, the latest version supported by the current `@typescript-eslint` parser peer range; TypeScript 7 is not yet compatible. |
+| Resolve known dependency vulnerabilities | Done for the committed lockfile; `npm audit --audit-level=high` reports no high or critical findings. CI enforces the same gate. |
+| Pin/lock dependencies and enable Dependabot | Done: direct npm dependencies are exact-pinned, `package-lock.json` is committed, and weekly npm/GitHub Actions updates are configured. |
+| CI build, lint, and tests on every PR | Done in `.github/workflows/ci.yml`; dependency audit runs with the same job. |
+| Core-path tests; no failing or skipped tests | Core tax-engine, validation, account creation, and saved-return recalculation paths have Vitest coverage. No skipped tests were found. Client UI/E2E coverage and a numeric coverage threshold are N/A because the client has no test harness in this repository. |
+| Secrets management and history scan | Runtime secrets are environment-provided and `.env.example` contains placeholders. The modified-file secret scan found no secrets. A full historical secret scan and the GitHub secret-scanning setting are N/A here: the task checkout is shallow and repository security settings require owner access. |
+| Authn/authz, validation, dependency and code scanning | Auth/account-linking, logout token revocation, admin provisioning, Form 26AS authorization, and saved-return validation were reviewed and hardened. npm audit is a CI gate and CodeQL is configured for PRs, pushes, and weekly scans. Verify the repository's GitHub code-scanning alert/settings page with owner permissions. |
+| Structured logs, metrics, health checks, error tracking | JSON logs and database readiness are implemented at `/api/health`. External metrics, tracing, alerting, and error tracking are N/A until an operator selects a monitoring provider and retention policy. |
+| Documented configuration and dev/stage/prod separation | Server variables and production proxy/secret requirements are documented. A separate staging environment is N/A because no API host or deployment environment is selected by this repository. |
+| README, architecture, deployment, CONTRIBUTING, LICENSE, SECURITY | README covers setup, architecture, client deployment, and API deployment requirements; `CONTRIBUTING.md`, `LICENSE`, and this project-specific `SECURITY.md` are present. |
+| Versioning, changelog, reproducible builds | Workspace versions and a changelog/release procedure are documented; `npm ci` and the lockfile make dependency installation reproducible. Backend release/deployment automation is N/A without a selected API host. |
+| Timeouts, retries, graceful shutdown, load sanity check | Outbound integration timeouts and bounded retries exist; the API closes its server/database on SIGINT/SIGTERM. A production load test is N/A without a hosted API and representative workload. The client build reports an 825.62 kB minified JavaScript chunk (233.53 kB gzip), which should be monitored before expanding the UI. |
+
+Before deploying the API, configure a durable SQLite volume and test backup/restore; configure TLS,
+production secrets, allowed origins, and the exact trusted proxy hop count; provision admin access
+through a trusted operator; keep live Form 26AS/AIS downloads disabled until per-taxpayer
+authorization is implemented; and choose monitoring, alerting, log retention, and rollback
+procedures for the selected API host. Enable and verify GitHub secret scanning and code-scanning
+alerts in repository settings.
