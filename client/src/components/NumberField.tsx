@@ -8,6 +8,7 @@ interface NumberFieldProps {
   /** Short, realistic sample value shown under the label, e.g. "9,60,000". */
   example?: string;
   min?: number;
+  step?: number | 'any';
   disabled?: boolean;
 }
 
@@ -24,6 +25,7 @@ export function NumberField({
   helpText,
   example,
   min = 0,
+  step = 'any',
   disabled = false,
 }: NumberFieldProps) {
   const [text, setText] = useState(() => (value === 0 ? '' : String(value)));
@@ -48,8 +50,8 @@ export function NumberField({
       )}
       <input
         type="number"
-        inputMode={min < 0 ? undefined : 'decimal'}
-        step="any"
+        inputMode={min < 0 ? undefined : step === 1 ? 'numeric' : 'decimal'}
+        step={step}
         min={min}
         disabled={disabled}
         placeholder="0"
@@ -63,10 +65,11 @@ export function NumberField({
             return;
           }
           const parsed = Number(raw);
+          if (e.target.validity.stepMismatch) return;
           onChange(Number.isFinite(parsed) ? Math.max(min, parsed) : 0);
         }}
-        onBlur={() => {
-          if (text === '') return;
+        onBlur={(e) => {
+          if (text === '' || e.target.validity.stepMismatch) return;
           const parsed = Number(text);
           const normalised = Number.isFinite(parsed) ? Math.max(min, parsed) : 0;
           const nextText = normalised === 0 ? '' : String(normalised);

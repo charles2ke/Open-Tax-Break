@@ -77,8 +77,6 @@ const US_AMOUNT_FIELDS = [
   'hsaContributions',
   'studentLoanInterest',
   'itemizedDeductions',
-  'dependentsUnder17',
-  'otherDependents',
 ];
 const MAX_LOCAL_TAX_RATE = 20;
 
@@ -548,6 +546,12 @@ export function validateCountryTaxComparisonInput(body: unknown): CountryTaxComp
 
 function validateUsFields(input: Record<string, unknown>): void {
   assertNonNegativeFields(input, '', US_AMOUNT_FIELDS);
+  for (const field of ['dependentsUnder17', 'otherDependents']) {
+    const value = input[field];
+    if (value !== undefined && (!isNonNegativeNumber(value) || !Number.isInteger(value))) {
+      throw new ValidationError(`${field} must be a non-negative integer`);
+    }
+  }
   assertOneOf(input.filingStatus, VALID_US_FILING_STATUSES, 'filingStatus');
   if (input.locality !== undefined) {
     const localities = listUsLocalities(input.state as UsState | undefined);

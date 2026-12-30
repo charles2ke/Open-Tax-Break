@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   InternationalTaxCalculationInput,
@@ -108,6 +108,7 @@ export function TaxForm({
   const [sources, setSources] = useState<ReconciliationSources>({});
   const [country, setCountry] = useState<TaxCountry>(initialCountry ?? 'india');
   const [step, setStep] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
   const [irelandForm, setIrelandForm] = useState<IrelandFormState>(() =>
     withSalary(initialIrelandFormState, 'ireland'),
   );
@@ -211,12 +212,14 @@ export function TaxForm({
   const isLastStep = currentStep === steps.length - 1;
 
   const goToStep = (next: number) => {
+    if (formRef.current && !formRef.current.reportValidity()) return;
     setStep(Math.max(0, Math.min(next, steps.length - 1)));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
     <form
+      ref={formRef}
       className="mx-auto max-w-3xl space-y-8 px-4 py-10"
       onSubmit={(e) => {
         e.preventDefault();
@@ -255,6 +258,7 @@ export function TaxForm({
                 role="radio"
                 aria-checked={isSelected}
                 onClick={() => {
+                  if (formRef.current && !formRef.current.reportValidity()) return;
                   setCountry(option.value);
                   setStep(0);
                 }}

@@ -200,6 +200,7 @@ export function UsSection({ form, onChange, step }: Props) {
             )}
             <NumberField
               label="Children under 17"
+              step={1}
               example="2"
               value={form.dependentsUnder17}
               onChange={(v) => update({ dependentsUnder17: v })}
@@ -207,6 +208,7 @@ export function UsSection({ form, onChange, step }: Props) {
             />
             <NumberField
               label="Other dependents"
+              step={1}
               example="1"
               value={form.otherDependents}
               onChange={(v) => update({ otherDependents: v })}

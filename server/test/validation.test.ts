@@ -198,6 +198,35 @@ describe('validateTaxCalculationInput investor and residency fields', () => {
 });
 
 describe('validateInternationalTaxCalculationInput country fields', () => {
+  it.each(['dependentsUnder17', 'otherDependents'])('rejects invalid US counts in %s', (field) => {
+    for (const value of [1.5, 0.1, -1, Number.NaN, Number.POSITIVE_INFINITY, '2', null]) {
+      expect(() =>
+        validateInternationalTaxCalculationInput({
+          country: 'us',
+          annualIncome: 50000,
+          [field]: value,
+        }),
+      ).toThrow(`${field} must be a non-negative integer`);
+    }
+  });
+
+  it('accepts omitted, zero and positive whole US dependent counts without restricting amounts', () => {
+    for (const counts of [
+      {},
+      { dependentsUnder17: 0, otherDependents: 0 },
+      { dependentsUnder17: 2, otherDependents: 1 },
+    ]) {
+      const input = {
+        country: 'us',
+        annualIncome: 50000.5,
+        bonus: 100.25,
+        localTaxRate: 1.5,
+        ...counts,
+      };
+      expect(validateInternationalTaxCalculationInput(input)).toEqual(input);
+    }
+  });
+
   it.each([
     { country: 'uk', marriageAllowance: 'both' },
     { country: 'uk', scottishTaxpayer: 'yes' },
