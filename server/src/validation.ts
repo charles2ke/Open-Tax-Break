@@ -694,6 +694,7 @@ const VALID_ITR_BOOLEAN_FIELDS = [
   'hasMultipleHouseProperties',
   'hasCapitalGains',
   'hasBusinessOrProfessionIncome',
+  'hasBusinessLossesToCarryForward',
   'isPresumptiveTaxationScheme',
   'hasForeignAssetsOrIncome',
   'isCompanyDirector',

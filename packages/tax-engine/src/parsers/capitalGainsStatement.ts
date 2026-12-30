@@ -186,14 +186,16 @@ const COLUMN_PATTERNS: CapitalGainsColumnPattern[] = [
 
 function mapColumns(headers: string[], patterns: CapitalGainsColumnPattern[]): ColumnMap {
   const map: ColumnMap = {};
-  headers.forEach((header, index) => {
-    for (const [field, pattern] of patterns) {
-      if (map[field] === undefined && pattern.test(header)) {
+  const used = new Set<number>();
+  for (const [field, pattern] of patterns) {
+    if (map[field] === undefined) {
+      const index = headers.findIndex((header, i) => !used.has(i) && pattern.test(header));
+      if (index !== -1) {
         map[field] = index;
-        return;
+        used.add(index);
       }
     }
-  });
+  }
   return map;
 }
 

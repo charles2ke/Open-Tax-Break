@@ -3,6 +3,7 @@ import {
   ValidationError,
   validateCountryTaxComparisonInput,
   validateInternationalTaxCalculationInput,
+  validateItrRecommenderInput,
   validateItrTaxpayerDetails,
   validateTaxCalculationInput,
   validateTaxesPaidBreakdown,
@@ -90,6 +91,20 @@ describe('validateItrTaxpayerDetails', () => {
     expect(() =>
       validateItrTaxpayerDetails(baseTaxpayer({ dateOfBirth: '1990-99-99' })),
     ).toThrow(ValidationError);
+  });
+});
+
+describe('validateItrRecommenderInput', () => {
+  it('accepts the business-loss carry-forward flag', () => {
+    expect(
+      validateItrRecommenderInput({ hasBusinessLossesToCarryForward: true }),
+    ).toMatchObject({ hasBusinessLossesToCarryForward: true });
+  });
+
+  it('rejects a non-boolean business-loss carry-forward flag', () => {
+    expect(() =>
+      validateItrRecommenderInput({ hasBusinessLossesToCarryForward: 'true' }),
+    ).toThrow('hasBusinessLossesToCarryForward must be a boolean');
   });
 });
 

@@ -86,14 +86,70 @@ function fieldOf(name: string): Field | undefined {
   return FIELD_PATTERNS.find(([, pattern]) => pattern.test(name))?.[0];
 }
 
+interface TaxAmounts {
+  tds?: number;
+  tcs?: number;
+}
+
+const TAX_RATE_METADATA = /\b(?:rate|percentage|percent|pct)\b/i;
+const TAX_NON_AMOUNT_FIELD =
+  /^(?:tds|tcs|tax)(?: (?:deducted|collected))? (?:code|date|status|reference|number|section|year|period|type|count|flag)$/i;
+
+function readTaxAmounts(entries: Array<[string, string]>): TaxAmounts {
+  const amounts: TaxAmounts = {};
+  for (const [name, value] of entries) {
+    if (!value) continue;
+    const field = fieldOf(name);
+    if (field === 'tds') amounts.tds = toNumber(value) ?? amounts.tds;
+    if (field === 'tcs') amounts.tcs = toNumber(value) ?? amounts.tcs;
+  }
+  return amounts;
+}
+
+/**
+ * JSON summary nodes may omit their own tax totals while keeping them on nested detail rows.
+ * A total on a node takes precedence over that tax type's nested values.
+ */
+function jsonTaxAmounts(node: unknown): TaxAmounts {
+  if (Array.isArray(node)) {
+    const nested = node.map(jsonTaxAmounts);
+    return {
+      tds: nested.reduce((total, amounts) => total + (amounts.tds ?? 0), 0),
+      tcs: nested.reduce((total, amounts) => total + (amounts.tcs ?? 0), 0),
+    };
+  }
+  if (typeof node !== 'object' || node === null) return {};
+
+  const entries = Object.entries(node);
+  const own = readTaxAmounts(
+    entries
+      .filter(
+        ([key, value]) =>
+          (typeof value === 'string' || typeof value === 'number') &&
+          !TAX_RATE_METADATA.test(normaliseKey(key)) &&
+          !TAX_NON_AMOUNT_FIELD.test(normaliseKey(key)),
+      )
+      .map(([key, value]) => [normaliseKey(key), String(value)]),
+  );
+  const nested = entries
+    .filter(([, value]) => typeof value === 'object' && value !== null)
+    .map(([, value]) => jsonTaxAmounts(value));
+  return {
+    tds:
+      own.tds ??
+      nested.reduce((total, amounts) => total + (amounts.tds ?? 0), 0),
+    tcs:
+      own.tcs ??
+      nested.reduce((total, amounts) => total + (amounts.tcs ?? 0), 0),
+  };
+}
+
 /** Builds a record from named values, or returns undefined when the row carries no amount. */
 function toRecord(
   entries: Array<[string, string]>,
 ): AisRecord | IgnoredAisRecord | undefined {
   const text: Partial<Record<Field, string>> = {};
   let amount: { value: number; rank: number } | undefined;
-  let tds = 0;
-  let tcs = 0;
   for (const [name, value] of entries) {
     const field = fieldOf(name);
     if (!field || !value) continue;
@@ -101,16 +157,13 @@ function toRecord(
       const parsed = toNumber(value);
       const rank = amountRank(name);
       if (parsed !== undefined && (!amount || rank < amount.rank)) amount = { value: parsed, rank };
-    } else if (field === 'tds') {
-      tds = toNumber(value) ?? tds;
-    } else if (field === 'tcs') {
-      tcs = toNumber(value) ?? tcs;
     } else if (text[field] === undefined) {
       text[field] = value;
     }
   }
   if (!amount || (!text.description && !text.section)) return undefined;
 
+  const { tds = 0, tcs = 0 } = readTaxAmounts(entries);
   const taxDeducted = tds + tcs;
   const description = [text.description, text.section].filter(Boolean).join(' ');
   const category = CATEGORY_PATTERNS.find(([, pattern]) => pattern.test(description))?.[0];
@@ -162,7 +215,8 @@ function readJson(contents: string): Array<AisRecord | IgnoredAisRecord> {
     );
     if (record) {
       // The nested rows of a summarised record repeat its amount.
-      found.push(record);
+      const { tds = 0, tcs = 0 } = jsonTaxAmounts(node);
+      found.push({ ...record, taxDeducted: tds + tcs });
       return;
     }
     entries.forEach(([, value]) => visit(value));

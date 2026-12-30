@@ -315,6 +315,19 @@ describe('generateItrJson', () => {
     },
   );
 
+  it.each(['ITR-1', 'ITR-4'] as const)(
+    'rejects %s exports when business losses are declared for carry-forward',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        otherIncomeSources: { hasBusinessLossesToCarryForward: true },
+      };
+      const result = compareRegimes(input);
+
+      expect(() => build({ form, input, result })).toThrow(ItrJsonError);
+    },
+  );
+
   it('rejects unsupported forms and invalid PANs', () => {
     expect(() => build({ form: 'ITR-2' })).toThrow(ItrJsonError);
     expect(() => build({ taxpayer: { ...TAXPAYER, pan: 'NOTAPAN' } })).toThrow(ItrJsonError);

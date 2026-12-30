@@ -171,6 +171,80 @@ describe('recommendItrForm', () => {
     expect(recommendItrForm(facts).recommendedForm).toBe('ITR-2');
   });
 
+  it.each(['business', 'speculative'] as const)(
+    'recommends ITR-3 for an unexpired carried-forward %s loss',
+    (kind) => {
+      const input: TaxCalculationInput = {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        broughtForwardLosses: [{ incurredIn: 'FY2024-25', kind, amount: 25000 }],
+      };
+      const facts = buildItrRecommenderInput(
+        input,
+        calculateTaxForRegime(input, 'new'),
+      );
+
+      expect(facts).toMatchObject({
+        hasBusinessOrProfessionIncome: false,
+        hasBusinessLossesToCarryForward: true,
+        hasLossesToCarryForward: true,
+      });
+      expect(recommendItrForm(facts).recommendedForm).toBe('ITR-3');
+    },
+  );
+
+  it('does not infer a carried loss from losses that were fully set off or expired', () => {
+    const fullySetOff: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      businessIncome: { regularProfitOrLoss: 25000 },
+      broughtForwardLosses: [
+        { incurredIn: 'FY2024-25', kind: 'business', amount: 25000 },
+      ],
+    };
+    const expired: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      broughtForwardLosses: [
+        { incurredIn: 'FY2016-17', kind: 'business', amount: 25000 },
+        { incurredIn: 'FY2020-21', kind: 'speculative', amount: 25000 },
+      ],
+    };
+
+    const setOffFacts = buildItrRecommenderInput(
+      fullySetOff,
+      calculateTaxForRegime(fullySetOff, 'new'),
+    );
+    expect(setOffFacts).toMatchObject({
+      hasBusinessLossesToCarryForward: false,
+      hasLossesToCarryForward: true,
+    });
+
+    const expiredBreakdown = calculateTaxForRegime(expired, 'new');
+    const expiredFacts = buildItrRecommenderInput(expired, expiredBreakdown);
+    expect(expiredBreakdown.losses?.expired).toHaveLength(2);
+    expect(expiredFacts).toMatchObject({
+      hasBusinessLossesToCarryForward: false,
+      hasLossesToCarryForward: true,
+    });
+    expect(recommendItrForm(expiredFacts).recommendedForm).toBe('ITR-2');
+  });
+
+  it('continues to recommend ITR-2 for other unexpired carried-forward losses', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      broughtForwardLosses: [
+        { incurredIn: 'FY2024-25', kind: 'longTermCapital', amount: 25000 },
+      ],
+    };
+    const facts = buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new'));
+
+    expect(facts.hasLossesToCarryForward).toBe(true);
+    expect(facts.hasBusinessLossesToCarryForward).toBe(false);
+    expect(recommendItrForm(facts).recommendedForm).toBe('ITR-2');
+  });
+
   it('recommends ITR-1 for simple salary + single house property + other income', () => {
     const result = recommendItrForm({
       hasSalaryIncome: true,

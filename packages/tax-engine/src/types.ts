@@ -1041,6 +1041,8 @@ export interface ItrRecommenderInput {
   hasMultipleHouseProperties?: boolean;
   hasCapitalGains?: boolean;
   hasBusinessOrProfessionIncome?: boolean;
+  /** Whether a non-speculative or speculative business loss remains after set-off and expiry. */
+  hasBusinessLossesToCarryForward?: boolean;
   isPresumptiveTaxationScheme?: boolean;
   hasForeignAssetsOrIncome?: boolean;
   isCompanyDirector?: boolean;

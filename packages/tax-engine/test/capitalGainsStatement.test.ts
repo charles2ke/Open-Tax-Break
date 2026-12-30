@@ -124,6 +124,27 @@ describe('parseCapitalGainsStatement', () => {
     expect(longTerm.sellDate).toBe('2024-06-20');
   });
 
+  it.each([
+    ['Buy Value,Cost of Acquisition', '100,150'],
+    ['Cost of Acquisition,Buy Value', '150,100'],
+  ])('prefers mutual-fund cost columns over common aliases: %s', (costHeaders, costs) => {
+    const summary = parseCapitalGainsStatement(
+      [`Scheme,${costHeaders},Redemption Amount`, `Fund,${costs},200`].join('\n'),
+    );
+
+    expect(summary.format).toBe('india-mutual-fund');
+    expect(summary.trades[0]).toMatchObject({ cost: 150, proceeds: 200, gain: 50 });
+  });
+
+  it('uses common aliases when a format-specific column is absent', () => {
+    const summary = parseCapitalGainsStatement(
+      ['Scheme,Buy Value,Sell Value', 'Fund,100,200'].join('\n'),
+    );
+
+    expect(summary.format).toBe('india-mutual-fund');
+    expect(summary.trades[0]).toMatchObject({ cost: 100, proceeds: 200, gain: 100 });
+  });
+
   it('derives the term from the holding period when no term column is present', () => {
     const summary = parseCapitalGainsStatement(
       [

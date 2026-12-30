@@ -141,6 +141,96 @@ describe('parseAis', () => {
     expect(summary.taxDeducted).toBe(45000);
   });
 
+  it('uses nested TDS/TCS when summary totals are absent without double-counting populated levels', () => {
+    const summary = parseAis(
+      JSON.stringify({
+        tis: [
+          {
+            informationCategory: 'Dividend',
+            processedValue: 8000,
+            details: [
+              {
+                informationCategory: 'Dividend',
+                reportedValue: 8000,
+                tdsDeducted: 100,
+                details: [{ tdsDeducted: 900, tcsCollected: 20 }],
+              },
+              {
+                informationCategory: 'Dividend',
+                reportedValue: 2000,
+                tdsDeducted: 50,
+                tcsCollected: 0,
+              },
+            ],
+          },
+          {
+            informationCategory: 'Interest from deposit',
+            processedValue: 1000,
+            tdsDeducted: 10,
+            details: [
+              {
+                informationCategory: 'Interest from deposit',
+                reportedValue: 1000,
+                tdsDeducted: 99,
+                tcsCollected: 5,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(summary.records).toHaveLength(2);
+    expect(summary.totals).toMatchObject({ dividend: 8000, otherInterest: 1000 });
+    expect(summary.taxDeducted).toBe(185);
+  });
+
+  it('ignores nested TDS/TCS rates as amounts while retaining nested tax values', () => {
+    const summary = parseAis(
+      JSON.stringify({
+        tis: [
+          {
+            informationCategory: 'Dividend',
+            processedValue: 8000,
+            details: [{ tdsRate: 10, tcsRate: 5 }],
+          },
+          {
+            informationCategory: 'Interest from deposit',
+            processedValue: 1000,
+            details: [
+              {
+                tdsDeducted: 1000,
+                tdsRate: 10,
+                tdsSection: 192,
+                tcsCollected: 200,
+                tcsRate: 2,
+              },
+            ],
+          },
+          {
+            informationCategory: 'Salary',
+            processedValue: 50000,
+            details: [
+              { tdsDeductedForPeriod: 100 },
+              { tdsDeductedUnderSection: 200 },
+              { tdsDeductedToDate: 300 },
+              { tdsDeductedTillDate: 400 },
+              { tdsDeductedDate: 20250101 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(summary.records).toHaveLength(3);
+    expect(summary.totals).toMatchObject({
+      dividend: 8000,
+      otherInterest: 1000,
+      salary: 50000,
+    });
+    expect(summary.taxDeducted).toBe(2200);
+  });
+
   it('rejects encrypted or unrelated files', () => {
     expect(() => parseAis('{"not json')).toThrow(AisParseError);
     expect(() => parseAis('q83hf92hf==')).toThrow(AisParseError);

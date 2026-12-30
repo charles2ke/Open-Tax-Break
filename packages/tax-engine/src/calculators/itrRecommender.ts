@@ -39,6 +39,7 @@ export function buildItrRecommenderInput(
     (input.vda?.saleConsideration ?? 0) > 0 ||
     (input.vda?.tdsDeducted ?? 0) > 0;
   const vdaGains = breakdown.vda?.tax ? breakdown.vda.taxableGains : 0;
+  const carriedLosses = breakdown.losses?.carryForward ?? [];
 
   return {
     ...declared,
@@ -53,6 +54,9 @@ export function buildItrRecommenderInput(
       (esop?.longTermGain ?? 0) > 0,
     hasBusinessOrProfessionIncome:
       (declared?.hasBusinessOrProfessionIncome ?? false) || hasPresumptive || hasOtherBusiness,
+    hasBusinessLossesToCarryForward:
+      (declared?.hasBusinessLossesToCarryForward ?? false) ||
+      carriedLosses.some((entry) => entry.kind === 'business' || entry.kind === 'speculative'),
     isPresumptiveTaxationScheme:
       !hasOtherBusiness &&
       !(
@@ -67,8 +71,9 @@ export function buildItrRecommenderInput(
       (input.foreignAssets?.length ?? 0) > 0,
     hasLossesToCarryForward:
       (declared?.hasLossesToCarryForward ?? false) ||
+      (declared?.hasBusinessLossesToCarryForward ?? false) ||
       (input.broughtForwardLosses?.length ?? 0) > 0 ||
-      (breakdown.losses?.carryForward.length ?? 0) > 0,
+      carriedLosses.length > 0,
     isHuf: (declared?.isHuf ?? false) || input.taxpayerType === 'huf',
     isResidentIndividual:
       (declared?.isResidentIndividual ?? true) &&
@@ -90,6 +95,13 @@ export function buildItrRecommenderInput(
  */
 export function recommendItrForm(input: ItrRecommenderInput): ItrRecommendation {
   const reasons: string[] = [];
+
+  if (input.hasBusinessLossesToCarryForward) {
+    reasons.push(
+      'Business or speculative losses remaining after set-off require ITR-3 to carry forward.',
+    );
+    return { recommendedForm: 'ITR-3', reasons };
+  }
 
   const isResident = input.isResidentIndividual ?? true;
   const totalIncome = input.totalIncome ?? 0;
