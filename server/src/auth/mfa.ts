@@ -9,6 +9,7 @@ const RECOVERY_CODE_COUNT = 10;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
 const MIN_KEY_LENGTH = 32;
+const SETUP_TTL_MS = 10 * 60 * 1000;
 
 export class MfaError extends Error {
   readonly status: number;
@@ -63,31 +64,88 @@ function hashRecoveryCode(code: string): string {
   return crypto.createHash('sha256').update(code).digest('hex');
 }
 
+function hashBinding(value: string): string {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
 /** Starts enrolment. The factor is not active until `enableMfa` confirms a code. */
-export function beginMfaSetup(user: UserRecord): { secret: string; otpauthUri: string } {
+export function beginMfaSetup(
+  user: UserRecord,
+  session: string,
+): { secret: string; otpauthUri: string; challenge: string } {
   if (user.mfa_enabled) throw new MfaError('Two-factor sign-in is already on.', 409);
   const secret = generateTotpSecret();
-  getDb().prepare('UPDATE users SET mfa_secret = ? WHERE id = ?').run(encryptSecret(secret), user.id);
-  return { secret, otpauthUri: buildTotpUri(secret, user.email) };
+  const challenge = crypto.randomBytes(32).toString('hex');
+  const result = getDb()
+    .prepare(
+      `UPDATE users SET mfa_secret = ?, mfa_setup_session = ?, mfa_setup_challenge = ?,
+         mfa_setup_expires = ? WHERE id = ? AND mfa_enabled = 0 AND token_version = ?
+         AND password_hash = ?`,
+    )
+    .run(
+      encryptSecret(secret),
+      hashBinding(session),
+      hashBinding(challenge),
+      Date.now() + SETUP_TTL_MS,
+      user.id,
+      user.token_version,
+      user.password_hash,
+    );
+  if (!result.changes) throw new MfaError('Your session or account changed. Please start again.', 401);
+  return { secret, otpauthUri: buildTotpUri(secret, user.email), challenge };
 }
 
 /** Confirms enrolment and returns the recovery codes, which are shown only this once. */
-export function enableMfa(user: UserRecord, code: string): string[] {
+export function enableMfa(
+  user: UserRecord,
+  code: string,
+  session: string,
+  challenge: string,
+): string[] {
   if (user.mfa_enabled) throw new MfaError('Two-factor sign-in is already on.', 409);
-  if (!user.mfa_secret) throw new MfaError('Start the two-factor setup first.');
-  const step = verifyTotpCode(decryptSecret(user.mfa_secret), code);
+  const db = getDb();
+  const pending = db
+    .prepare(
+      `SELECT mfa_secret FROM users WHERE id = ? AND mfa_enabled = 0 AND token_version = ?
+         AND password_hash = ? AND mfa_setup_session = ? AND mfa_setup_challenge = ?
+         AND mfa_setup_expires > ?`,
+    )
+    .get(
+      user.id,
+      user.token_version,
+      user.password_hash,
+      hashBinding(session),
+      hashBinding(challenge),
+      Date.now(),
+    ) as { mfa_secret: string | null } | undefined;
+  if (!pending?.mfa_secret) throw new MfaError('Two-factor setup expired or changed. Please start again.');
+  const step = verifyTotpCode(decryptSecret(pending.mfa_secret), code);
   if (step === undefined) throw new MfaError('That code is not correct. Try the next one shown.');
 
   const codes = Array.from({ length: RECOVERY_CODE_COUNT }, () =>
     encodeBase32(crypto.randomBytes(10)),
   );
-  getDb()
+  const result = db
     .prepare(
       `UPDATE users SET mfa_enabled = 1, mfa_last_step = ?, mfa_recovery_codes = ?,
-         mfa_failed_attempts = 0, mfa_locked_until = NULL, token_version = token_version + 1
-       WHERE id = ?`,
+         mfa_failed_attempts = 0, mfa_locked_until = NULL, token_version = token_version + 1,
+         mfa_setup_session = NULL, mfa_setup_challenge = NULL, mfa_setup_expires = NULL
+       WHERE id = ? AND mfa_enabled = 0 AND token_version = ? AND password_hash = ?
+         AND mfa_secret = ? AND mfa_setup_session = ? AND mfa_setup_challenge = ?
+         AND mfa_setup_expires > ?`,
     )
-    .run(step, JSON.stringify(codes.map(hashRecoveryCode)), user.id);
+    .run(
+      step,
+      JSON.stringify(codes.map(hashRecoveryCode)),
+      user.id,
+      user.token_version,
+      user.password_hash,
+      pending.mfa_secret,
+      hashBinding(session),
+      hashBinding(challenge),
+      Date.now(),
+    );
+  if (!result.changes) throw new MfaError('Two-factor setup expired or changed. Please start again.');
   return codes;
 }
 

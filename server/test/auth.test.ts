@@ -74,9 +74,11 @@ class Browser {
     return this.request('GET', `/auth/oauth/google/callback?state=state&code=${email}`);
   }
 
-  async enableMfa() {
-    const { secret } = (await this.request('POST', '/auth/mfa/setup')).body;
-    const enabled = await this.request('POST', '/auth/mfa/enable', { code: generateTotpCode(secret) });
+  async enableMfa(password = OLD_PASSWORD) {
+    const { secret, challenge } = (await this.request('POST', '/auth/mfa/setup', { password })).body;
+    const enabled = await this.request('POST', '/auth/mfa/enable', {
+      code: generateTotpCode(secret), password, challenge,
+    });
     // Clears the replay guard so the test can use the code of the current time step again.
     getDb().prepare('UPDATE users SET mfa_last_step = 0').run();
     return { secret, recoveryCodes: enabled.body.recoveryCodes as string[] };
@@ -220,7 +222,7 @@ describe('password reset', () => {
   it('clears unfinished MFA setup on an unverified account', async () => {
     const browser = new Browser();
     await browser.signup();
-    expect((await browser.request('POST', '/auth/mfa/setup')).status).toBe(200);
+    expect((await browser.request('POST', '/auth/mfa/setup', { password: OLD_PASSWORD })).status).toBe(200);
     expect(findUserByEmail(EMAIL)?.mfa_secret).not.toBeNull();
 
     const visitor = new Browser();
@@ -303,13 +305,13 @@ describe('password reset', () => {
     ).toBe(200);
   });
 
-  it('preserves unfinished MFA setup on a verified account', async () => {
+  it('invalidates unfinished MFA setup after a password reset', async () => {
     const browser = new Browser();
     await browser.signup();
     expect((await browser.request('POST', '/auth/verify-email', { token: lastToken() })).status).toBe(
       200,
     );
-    const { secret } = (await browser.request('POST', '/auth/mfa/setup')).body;
+    const { secret, challenge } = (await browser.request('POST', '/auth/mfa/setup', { password: OLD_PASSWORD })).body;
 
     const visitor = new Browser();
     await visitor.request('POST', '/auth/forgot-password', { email: EMAIL });
@@ -319,10 +321,11 @@ describe('password reset', () => {
         password: NEW_PASSWORD,
       })).status,
     ).toBe(200);
+    expect(findUserByEmail(EMAIL)?.mfa_secret).toBeNull();
     expect((await visitor.login(NEW_PASSWORD)).status).toBe(200);
     expect(
-      (await visitor.request('POST', '/auth/mfa/enable', { code: generateTotpCode(secret) })).status,
-    ).toBe(200);
+      (await visitor.request('POST', '/auth/mfa/enable', { code: generateTotpCode(secret), challenge, password: NEW_PASSWORD })).status,
+    ).toBe(400);
   });
 
   it('gives the same answer for an unknown address', async () => {
@@ -355,6 +358,38 @@ describe('password reset', () => {
 });
 
 describe('two-factor sign-in', () => {
+  it('requires a fresh password for both steps and binds setup to the session and challenge', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const other = new Browser();
+    await other.login(OLD_PASSWORD);
+    expect((await browser.request('POST', '/auth/mfa/setup')).status).toBe(401);
+    expect((await browser.request('POST', '/auth/mfa/setup', { password: 'wrong' })).status).toBe(401);
+    const setup = await browser.request('POST', '/auth/mfa/setup', { password: OLD_PASSWORD });
+    const { secret, challenge } = setup.body;
+    const code = generateTotpCode(secret);
+    expect((await browser.request('POST', '/auth/mfa/enable', { code, challenge })).status).toBe(401);
+    expect((await browser.request('POST', '/auth/mfa/enable', { code, challenge, password: 'wrong' })).status).toBe(401);
+    expect((await other.request('POST', '/auth/mfa/enable', { code, challenge, password: OLD_PASSWORD })).status).toBe(400);
+    expect((await browser.request('POST', '/auth/mfa/enable', { code, challenge: '0'.repeat(64), password: OLD_PASSWORD })).status).toBe(400);
+    expect((await browser.request('POST', '/auth/mfa/enable', { code, challenge, password: OLD_PASSWORD })).status).toBe(200);
+    expect((await browser.request('POST', '/auth/mfa/enable', { code, challenge, password: OLD_PASSWORD })).status).toBe(409);
+  });
+
+  it('rejects expired and superseded enrollment challenges', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const first = (await browser.request('POST', '/auth/mfa/setup', { password: OLD_PASSWORD })).body;
+    const second = (await browser.request('POST', '/auth/mfa/setup', { password: OLD_PASSWORD })).body;
+    expect((await browser.request('POST', '/auth/mfa/enable', {
+      code: generateTotpCode(first.secret), challenge: first.challenge, password: OLD_PASSWORD,
+    })).status).toBe(400);
+    getDb().prepare('UPDATE users SET mfa_setup_expires = ? WHERE email = ?').run(Date.now() - 1, EMAIL);
+    expect((await browser.request('POST', '/auth/mfa/enable', {
+      code: generateTotpCode(second.secret), challenge: second.challenge, password: OLD_PASSWORD,
+    })).status).toBe(400);
+  });
+
   it('asks for a code before starting a session', async () => {
     const browser = new Browser();
     await browser.signup();
@@ -423,7 +458,7 @@ describe('two-factor sign-in', () => {
     expect((await browser.login(OLD_PASSWORD)).body.user).toBeDefined();
 
     vi.stubEnv('MFA_ENCRYPTION_KEY', '');
-    expect((await browser.request('POST', '/auth/mfa/setup')).status).toBe(503);
+    expect((await browser.request('POST', '/auth/mfa/setup', { password: OLD_PASSWORD })).status).toBe(503);
   });
 });
 
@@ -444,6 +479,7 @@ describe('OAuth sign-in', () => {
     await browser.request('POST', '/auth/verify-email', { token: lastToken() });
     await browser.oauth(EMAIL);
     expect((await browser.login(OLD_PASSWORD)).status).toBe(200);
+    expect((await browser.request('POST', '/auth/mfa/setup', { password: OLD_PASSWORD })).status).toBe(200);
   });
 
   it('removes access of whoever registered an address they never verified', async () => {
@@ -459,7 +495,14 @@ describe('OAuth sign-in', () => {
   it('asks for the second factor when the user turned it on', async () => {
     const browser = new Browser();
     await browser.oauth(EMAIL);
-    await browser.enableMfa();
+    expect((await browser.request('POST', '/auth/mfa/setup', { password: OLD_PASSWORD })).status).toBe(401);
+    expect((await browser.request('POST', '/auth/mfa/enable', {
+      code: '123456', challenge: '0'.repeat(64), password: OLD_PASSWORD,
+    })).status).toBe(401);
+    await browser.request('POST', '/auth/forgot-password', { email: EMAIL });
+    await browser.request('POST', '/auth/reset-password', { token: lastToken(), password: NEW_PASSWORD });
+    await browser.login(NEW_PASSWORD);
+    await browser.enableMfa(NEW_PASSWORD);
     const other = new Browser();
     expect((await other.oauth(EMAIL)).location).toBe('/#mfa');
     expect((await other.request('GET', '/auth/me')).status).toBe(401);

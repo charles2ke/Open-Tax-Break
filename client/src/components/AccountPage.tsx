@@ -36,21 +36,25 @@ export function AccountPage({ onBack }: { onBack: () => void }) {
 function TwoStepSection({ enabled }: { enabled: boolean }) {
   const { updateUser } = useAuth();
   const { error, isSubmitting, submit } = useSubmit();
-  const [setup, setSetup] = useState<{ secret: string; otpauthUri: string } | undefined>();
+  const [setup, setSetup] = useState<
+    { secret: string; otpauthUri: string; challenge: string } | undefined
+  >();
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | undefined>();
   const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
 
   const confirm = () =>
     submit(async () => {
       if (enabled) {
         updateUser(await disableMfa(code));
       } else {
-        const result = await enableMfa(code);
+        const result = await enableMfa(code, password, setup!.challenge);
         setRecoveryCodes(result.recoveryCodes);
         setSetup(undefined);
         updateUser(result.user);
       }
       setCode('');
+      setPassword('');
     });
 
   return (
@@ -62,6 +66,12 @@ function TwoStepSection({ enabled }: { enabled: boolean }) {
         Asks for a code from an authenticator app each time you log in, including with Google or
         GitHub.
       </p>
+      {!enabled && (
+        <p className="mt-1 text-sm text-slate-600">
+          Confirm your password at both steps. If you only use Google or GitHub, set a password
+          using the password reset link first. This requires email delivery to be configured.
+        </p>
+      )}
 
       {recoveryCodes && (
         <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-4">
@@ -91,9 +101,20 @@ function TwoStepSection({ enabled }: { enabled: boolean }) {
           className="mt-4 space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void submit(async () => setSetup(await setupMfa()));
+            void submit(async () => {
+              const result = await setupMfa(password);
+              setPassword('');
+              setSetup(result);
+            });
           }}
         >
+          <AuthField
+            label="Password"
+            type="password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="current-password"
+          />
           <FormError message={error} />
           <SubmitButton isSubmitting={isSubmitting}>Set up two-step verification</SubmitButton>
         </form>
@@ -129,10 +150,32 @@ function TwoStepSection({ enabled }: { enabled: boolean }) {
             onChange={setCode}
             autoComplete="one-time-code"
           />
+          {!enabled && (
+            <AuthField
+              label="Confirm password again"
+              type="password"
+              value={password}
+              onChange={setPassword}
+              autoComplete="current-password"
+            />
+          )}
           <FormError message={error} />
           <SubmitButton isSubmitting={isSubmitting}>
             {enabled ? 'Turn off two-step verification' : 'Turn on two-step verification'}
           </SubmitButton>
+          {!enabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setSetup(undefined);
+                setCode('');
+                setPassword('');
+              }}
+              className="text-sm font-medium text-indigo-700 hover:underline"
+            >
+              Start setup again
+            </button>
+          )}
         </form>
       )}
     </section>

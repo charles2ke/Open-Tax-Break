@@ -47,6 +47,7 @@ const VALID_LOSS_KINDS = [
 ];
 const VALID_FOREIGN_INCOME_HEADS = ['salary', 'interest', 'dividend', 'other'];
 const VALID_FOREIGN_ASSET_KINDS = ['bank', 'equity', 'esopRsu', 'property', 'other'];
+const VALID_ESOP_GAIN_SOURCES = ['indianUnlisted', 'foreign'];
 const FINANCIAL_YEAR_PATTERN = /^FY\d{4}-\d{2}$/;
 const MAX_TEXT_LENGTH = 200;
 const MAX_LIST_ENTRIES = 100;
@@ -234,11 +235,15 @@ function validateInvestorAndResidencyFields(input: Record<string, unknown>): voi
     'saleConsideration',
     'tdsDeducted',
   ]);
-  assertNonNegativeFields(assertObject(input.esopRsu, 'esopRsu'), 'esopRsu', [
+  const esopRsu = assertObject(input.esopRsu, 'esopRsu');
+  assertNonNegativeFields(esopRsu, 'esopRsu', [
     'perquisiteValue',
     'shortTermGain',
     'longTermGain',
   ]);
+  if (esopRsu !== undefined) {
+    assertOneOf(esopRsu.gainSource, VALID_ESOP_GAIN_SOURCES, 'esopRsu.gainSource');
+  }
 
   forEachEntry(input.broughtForwardLosses, 'broughtForwardLosses', (entry, path) => {
     if (typeof entry.incurredIn !== 'string' || !FINANCIAL_YEAR_PATTERN.test(entry.incurredIn)) {

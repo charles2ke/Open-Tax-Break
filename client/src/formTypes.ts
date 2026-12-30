@@ -2,6 +2,7 @@ import type {
   AgeCategory,
   AssessmentYear,
   CityType,
+  EsopShareGainSource,
   ForeignAssetEntry,
   ForeignIncomeEntry,
   HousePropertyType,
@@ -81,6 +82,7 @@ export interface FormState {
   };
   esopRsu: {
     perquisiteValue: number;
+    gainSource: EsopShareGainSource;
     shortTermGain: number;
     longTermGain: number;
   };
@@ -158,6 +160,7 @@ export const initialFormState: FormState = {
   },
   esopRsu: {
     perquisiteValue: 0,
+    gainSource: 'indianUnlisted',
     shortTermGain: 0,
     longTermGain: 0,
   },

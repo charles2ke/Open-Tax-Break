@@ -256,6 +256,10 @@ server creates a local SQLite database (see `DB_PATH`) with the required tables.
 - `POST /api/calculate` — accepts a full income + deductions payload and returns the tax
   breakdown for both regimes (capital gains included). If an authenticated admin has overridden the
   configuration for the assessment year, the override is used instead of the built-in defaults.
+  For employer-share gains, `esopRsu.gainSource` may be `indianUnlisted` or `foreign`. Legacy
+  payloads without a source remain accepted; their gains are conservatively treated as Indian
+  unlisted shares for non-residents and RNORs. A pre-filing warning asks users to select a source;
+  explicitly selecting `foreign` excludes those gains for non-residents and RNORs.
 - `POST /api/compare-countries` — accepts `{ annualIncome, currency, countries?, usState? }` and
   returns the estimated tax and take-home pay on that salary in each country (all six by default),
   ranked by take-home pay. Amounts are converted with the `FX_RATES_PROVIDER` rates, and India uses
@@ -274,7 +278,13 @@ server creates a local SQLite database (see `DB_PATH`) with the required tables.
   password reset with single-use links.
 - `POST /api/auth/mfa/setup`, `POST /api/auth/mfa/enable`, `POST /api/auth/mfa/disable`,
   `POST /api/auth/mfa/verify` — two-step verification. When it is on, `POST /api/auth/login` returns
-  `{ "mfaRequired": true }` and the session starts only after `mfa/verify`.
+  `{ "mfaRequired": true }` and the session starts only after `mfa/verify`. Setup requires
+  `{ "password": "..." }`; enable requires the password again, the setup response's `challenge`,
+  and an authenticator `code`. A challenge expires after ten minutes, is tied to the session
+  that created it, and is invalidated by a new setup or account session revocation.
+  OAuth-only users must first set a password through the emailed password-reset flow, which requires
+  configured email delivery. Without it, they cannot enroll. An OAuth redirect alone is not treated
+  as fresh authentication; provider-based step-up is not implemented.
 - `POST /api/tax-returns`, `GET /api/tax-returns`, `GET /api/tax-returns/:id`,
   `DELETE /api/tax-returns/:id` — save, list, fetch, and delete a calculation against the
   authenticated user's account (requires login).
@@ -410,6 +420,8 @@ secrets. The generated ITR JSON is schema-shaped but must be validated against y
 current ITD schema before filing for real.
 The generator includes ESOP/RSU vesting value as salary perquisites, but rejects share-sale gains
 and other income the selected form cannot report rather than silently omitting them.
+Older saved returns without the pre-set-off income-head details needed for export must be
+recalculated before generating ITR JSON.
 
 ## Integrations
 

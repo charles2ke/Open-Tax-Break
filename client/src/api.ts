@@ -230,12 +230,18 @@ export async function verifyMfa(code: string): Promise<AuthUser> {
   return (await postAuth<{ user: AuthUser }>('mfa/verify', { code })).user;
 }
 
-export function setupMfa(): Promise<{ secret: string; otpauthUri: string }> {
-  return postAuth('mfa/setup');
+export function setupMfa(
+  password: string,
+): Promise<{ secret: string; otpauthUri: string; challenge: string }> {
+  return postAuth('mfa/setup', { password });
 }
 
-export function enableMfa(code: string): Promise<{ user: AuthUser; recoveryCodes: string[] }> {
-  return postAuth('mfa/enable', { code });
+export function enableMfa(
+  code: string,
+  password: string,
+  challenge: string,
+): Promise<{ user: AuthUser; recoveryCodes: string[] }> {
+  return postAuth('mfa/enable', { code, password, challenge });
 }
 
 export async function disableMfa(code: string): Promise<AuthUser> {

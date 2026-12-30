@@ -283,6 +283,47 @@ describe('runPreFilingChecks', () => {
       ),
     ).toEqual([]);
   });
+
+  it('does not request Schedule FA for Indian unlisted employer shares', () => {
+    const found = ids({
+      ...matching,
+      esopRsu: { gainSource: 'indianUnlisted', longTermGain: 200000 },
+    });
+    expect(found).not.toContain('schedule-fa');
+  });
+
+  it('requests Schedule FA for foreign employer shares when the resident has no listed assets', () => {
+    const found = ids({
+      ...matching,
+      esopRsu: { gainSource: 'foreign', longTermGain: 200000 },
+    });
+    expect(found).toContain('schedule-fa');
+  });
+
+  it('retains the Schedule FA warning for unclassified resident employer-share gains', () => {
+    const found = ids({
+      ...matching,
+      esopRsu: { shortTermGain: 100000 },
+    });
+    expect(found).toContain('schedule-fa');
+    expect(found).toContain('esop-gain-source');
+  });
+
+  it('warns to select a source when employer-share gains are unclassified', () => {
+    const input: TaxCalculationInput = {
+      ...matching,
+      residency: 'nonResident',
+      esopRsu: { longTermGain: 200000 },
+    };
+    const issues = runPreFilingChecks(input, compareRegimes(input));
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        id: 'esop-gain-source',
+        severity: 'warning',
+        message: expect.stringContaining('select foreign shares'),
+      }),
+    );
+  });
 });
 
 describe('broker format registry', () => {

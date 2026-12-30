@@ -10,6 +10,9 @@
  */
 
 import { buildItrRecommenderInput } from '../calculators/itrRecommender';
+import { calculateBusinessIncome } from '../calculators/business';
+import { calculateHouseProperty } from '../calculators/houseProperty';
+import { getConfig } from '../config';
 import {
   AssessmentYear,
   ItrForm,
@@ -130,6 +133,44 @@ function otherSourcesTotal(input: TaxCalculationInput): number {
     (other.dividendIncome ?? 0) +
     (other.otherIncome ?? 0)
   );
+}
+
+const LEGACY_RECALCULATE_MESSAGE =
+  'This saved return lacks pre-setoff income-head data. Recalculate the return in the current ' +
+  'version, then export the ITR again.';
+
+function legacyItrIncomeHeads(
+  assessmentYear: AssessmentYear,
+  regime: Regime,
+  input: TaxCalculationInput,
+  breakdown: TaxBreakdown,
+): { business: number; houseProperty: number } {
+  let business = 0;
+  if (breakdown.business?.presumptiveIncome !== undefined) {
+    business = round(breakdown.business.presumptiveIncome);
+  } else if (calculateBusinessIncome(input.businessIncome).presumptiveIncome !== 0) {
+    throw new ItrJsonError(LEGACY_RECALCULATE_MESSAGE);
+  }
+
+  let houseProperty = 0;
+  if (breakdown.housePropertyIncomeBeforeSetOff !== undefined) {
+    houseProperty = round(breakdown.housePropertyIncomeBeforeSetOff);
+  } else if (input.houseProperty) {
+    if (regime === 'new' && input.houseProperty.type === 'self-occupied') {
+      houseProperty = 0;
+    } else {
+      const config = getConfig(assessmentYear);
+      const head = calculateHouseProperty(
+        input.houseProperty,
+        config.homeLoanInterestCap.selfOccupied,
+      ).incomeFromHouseProperty;
+      if (head !== 0) {
+        throw new ItrJsonError(LEGACY_RECALCULATE_MESSAGE);
+      }
+    }
+  }
+
+  return { business, houseProperty };
 }
 
 function buildChapterVIA(breakdown: TaxBreakdown) {
@@ -324,13 +365,8 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
   const normalisedTaxpayer: ItrTaxpayerDetails = { ...taxpayer, pan };
 
   const salary = salaryTotals(input);
-  const houseProperty = round(
-    breakdown.grossTotalIncome -
-      breakdown.taxableSalaryIncome -
-      otherSourcesTotal(input) -
-      breakdown.capitalGains.otherSTCGAddedToIncome -
-      (breakdown.businessIncomeAfterSetOff ?? 0),
-  );
+  const preSetoffHeads = legacyItrIncomeHeads(assessmentYear, regime, input, breakdown);
+  const houseProperty = preSetoffHeads.houseProperty;
   const key = form === 'ITR-1' ? 'ITR1' : 'ITR4';
 
   const body = {
@@ -365,7 +401,9 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
         0,
       ),
       ...(form === 'ITR-4'
-        ? { IncomeFromBusinessProf: round(breakdown.businessIncomeAfterSetOff ?? 0) }
+        ? {
+            IncomeFromBusinessProf: preSetoffHeads.business,
+          }
         : {}),
       TypeOfHP: input.houseProperty?.type === 'let-out' ? 'LOP' : 'SOP',
       TotalIncomeOfHP: houseProperty,

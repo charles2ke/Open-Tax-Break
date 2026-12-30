@@ -279,6 +279,70 @@ describe('calculateTaxForRegime', () => {
     expect(result.capitalGains.totalCapitalGainsTax).toBe(0);
   });
 
+  it.each(['nonResident', 'rnor'] as const)(
+    'taxes Indian unlisted employer-share short- and long-term gains for %s',
+    (residency) => {
+      const base: TaxCalculationInput = {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        residency,
+        otherIncome: { otherIncome: 2000000 },
+      };
+      const withoutGains = calculateTaxForRegime(base, 'new');
+      const withGains = calculateTaxForRegime(
+        {
+          ...base,
+          esopRsu: {
+            gainSource: 'indianUnlisted',
+            shortTermGain: 100000,
+            longTermGain: 200000,
+          },
+        },
+        'new',
+      );
+
+      expect(withGains.capitalGains.otherSTCGAddedToIncome).toBe(100000);
+      expect(withGains.taxableIncome - withoutGains.taxableIncome).toBe(100000);
+      expect(withGains.taxBeforeRebate - withoutGains.taxBeforeRebate).toBe(25000);
+      expect(withGains.capitalGains.otherLTCG).toBe(200000);
+      expect(withGains.capitalGains.otherLTCGTax).toBe(25000);
+      expect(withGains.totalTaxLiability - withoutGains.totalTaxLiability).toBe(52000);
+    },
+  );
+
+  it('includes unclassified employer-share gains for non-residents, but excludes explicit foreign gains', () => {
+    const unclassifiedShareResult = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        residency: 'nonResident',
+        esopRsu: {
+          shortTermGain: 100000,
+          longTermGain: 200000,
+        },
+      },
+      'new',
+    );
+    expect(unclassifiedShareResult.grossTotalIncome).toBe(100000);
+    expect(unclassifiedShareResult.capitalGains.otherLTCG).toBe(200000);
+    expect(unclassifiedShareResult.capitalGains.otherLTCGTax).toBeGreaterThan(0);
+
+    for (const residency of ['nonResident', 'rnor'] as const) {
+      const foreignShareResult = calculateTaxForRegime(
+        {
+          assessmentYear: 'FY2025-26',
+          ageCategory: 'below60',
+          residency,
+          esopRsu: { gainSource: 'foreign', shortTermGain: 100000, longTermGain: 200000 },
+        },
+        'new',
+      );
+      expect(foreignShareResult.grossTotalIncome).toBe(0);
+      expect(foreignShareResult.capitalGains.otherLTCG).toBe(0);
+      expect(foreignShareResult.capitalGains.totalCapitalGainsTax).toBe(0);
+    }
+  });
+
   it('limits the standard deduction to the salary income actually earned', () => {
     const noSalary: TaxCalculationInput = {
       assessmentYear: 'FY2025-26',

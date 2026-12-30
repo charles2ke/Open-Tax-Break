@@ -36,7 +36,11 @@ let devSecret: string | undefined;
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 export function signAuthToken(payload: AuthTokenPayload): string {
-  return jwt.sign(payload, getJwtSecret(), { algorithm: 'HS256', expiresIn: TOKEN_TTL_SECONDS });
+  return jwt.sign(payload, getJwtSecret(), {
+    algorithm: 'HS256',
+    expiresIn: TOKEN_TTL_SECONDS,
+    jwtid: crypto.randomBytes(16).toString('hex'),
+  });
 }
 
 export function verifyAuthToken(token: string): AuthTokenPayload {

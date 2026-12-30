@@ -140,10 +140,16 @@ export function calculateTaxForRegime(
     foreignIncome.filter(matches).reduce((sum, entry) => sum + Math.max(0, entry.amount), 0);
   const foreignSalary = foreignTotal((entry) => entry.head === 'salary');
   const foreignOther = foreignTotal((entry) => entry.head !== 'salary');
-  const esopShortTermGain =
-    residency === 'resident' ? Math.max(0, input.esopRsu?.shortTermGain ?? 0) : 0;
-  const esopLongTermGain =
-    residency === 'resident' ? Math.max(0, input.esopRsu?.longTermGain ?? 0) : 0;
+  // Indian unlisted shares remain within India's tax net regardless of residency. Foreign gains
+  // are included only for residents; an omitted source is conservatively treated as Indian.
+  const esopGainIsTaxable =
+    input.esopRsu?.gainSource !== 'foreign' || residency === 'resident';
+  const esopShortTermGain = esopGainIsTaxable
+    ? Math.max(0, input.esopRsu?.shortTermGain ?? 0)
+    : 0;
+  const esopLongTermGain = esopGainIsTaxable
+    ? Math.max(0, input.esopRsu?.longTermGain ?? 0)
+    : 0;
 
   const incomeHeads = calculateIncomeHeads(input, config.homeLoanInterestCap.selfOccupied, regime);
   const { hraExemption } = incomeHeads;
@@ -299,6 +305,13 @@ export function calculateTaxForRegime(
     effectiveTaxRate,
     taxableSalaryIncome: salaryIncome,
     hraExemption,
+    housePropertyIncomeBeforeSetOff:
+      regime === 'new' && input.houseProperty?.type === 'self-occupied'
+        ? 0
+        : calculateHouseProperty(
+            input.houseProperty,
+            config.homeLoanInterestCap.selfOccupied,
+          ).incomeFromHouseProperty,
     businessIncomeAfterSetOff,
     business,
     vda: { ...vda, tax: vdaTax },

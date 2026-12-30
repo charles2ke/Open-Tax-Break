@@ -125,6 +125,101 @@ describe('generateItrJson', () => {
     expect(section(json, 'ITR.ITR4.Form_ITR4').Description).toBe('Sugam');
   });
 
+  it('preserves ITR-4 business and house-property income heads before loss set-off', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      houseProperty: {
+        type: 'let-out',
+        annualRentReceived: 0,
+        homeLoanInterest: 200000,
+      },
+      businessIncome: {
+        presumptive: {
+          scheme: '44AD',
+          digitalReceipts: 10000000,
+        },
+      },
+    };
+    const result = compareRegimes(input);
+    const json = build({
+      form: 'ITR-4',
+      input,
+      result,
+      regime: 'old',
+    });
+    const income = section(json, 'ITR.ITR4.ITR4_IncomeDeductions');
+
+    expect(income.IncomeFromBusinessProf).toBe(600000);
+    expect(income.TotalIncomeOfHP).toBe(-200000);
+    expect(income.GrossTotIncome).toBe(Math.round(result.old.grossTotalIncome));
+  });
+
+  it('rejects legacy ITR-4 exports with a presumptive head missing pre-setoff data', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      businessIncome: {
+        presumptive: {
+          scheme: '44AD',
+          digitalReceipts: 10000000,
+        },
+      },
+    };
+    const result = compareRegimes(input);
+    const legacyResult = {
+      ...result,
+      old: { ...result.old, business: undefined },
+      new: { ...result.new, business: undefined },
+    };
+
+    expect(() =>
+      build({ form: 'ITR-4', input, result: legacyResult, regime: 'old' }),
+    ).toThrow(/Recalculate the return in the current version/);
+  });
+
+  it('rejects legacy ITR-4 exports with a house-property head missing pre-setoff data', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      houseProperty: {
+        type: 'let-out',
+        annualRentReceived: 0,
+        homeLoanInterest: 200000,
+      },
+    };
+    const result = compareRegimes(input);
+    const legacyResult = {
+      ...result,
+      old: { ...result.old, housePropertyIncomeBeforeSetOff: undefined },
+      new: { ...result.new, housePropertyIncomeBeforeSetOff: undefined },
+    };
+
+    expect(() =>
+      build({ form: 'ITR-4', input, result: legacyResult, regime: 'old' }),
+    ).toThrow(/Recalculate the return in the current version/);
+  });
+
+  it('uses zero legacy income-head fallback only when no house or business input exists', () => {
+    const result = compareRegimes(INPUT);
+    const legacyResult = {
+      ...result,
+      old: {
+        ...result.old,
+        business: undefined,
+        housePropertyIncomeBeforeSetOff: undefined,
+      },
+      new: {
+        ...result.new,
+        business: undefined,
+        housePropertyIncomeBeforeSetOff: undefined,
+      },
+    };
+    const json = build({ form: 'ITR-4', result: legacyResult, regime: 'old' });
+    const income = section(json, 'ITR.ITR4.ITR4_IncomeDeductions');
+
+    expect(income.IncomeFromBusinessProf).toBe(0);
+    expect(income.TotalIncomeOfHP).toBe(0);
+    expect(income.GrossTotIncome).toBe(Math.round(result.old.grossTotalIncome));
+  });
+
   it('exports RSU vesting perquisites as salary, including when there is no other salary', () => {
     const input: TaxCalculationInput = {
       ...INPUT,

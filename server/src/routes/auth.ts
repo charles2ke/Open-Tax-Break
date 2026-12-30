@@ -163,21 +163,37 @@ authRouter.post('/mfa/verify', (req, res, next) => {
   }
 });
 
-authRouter.post('/mfa/setup', requireAuth, (req, res, next) => {
+authRouter.post('/mfa/setup', requireAuth, async (req, res, next) => {
   try {
-    res.json(beginMfaSetup(currentUser(req.user!.id)));
+    const user = currentUser(req.user!.id);
+    if (typeof req.body?.password !== 'string' ||
+        !(await verifyPassword(req.body.password, user.password_hash))) {
+      throw new MfaError('Your password is incorrect.', 401);
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json(beginMfaSetup(user, req.cookies[AUTH_COOKIE_NAME]));
   } catch (err) {
     next(err);
   }
 });
 
-authRouter.post('/mfa/enable', requireAuth, (req, res, next) => {
+authRouter.post('/mfa/enable', requireAuth, async (req, res, next) => {
   try {
-    const recoveryCodes = enableMfa(currentUser(req.user!.id), readCode(req.body));
-    // Enabling ends the other sessions, so this one needs a new cookie.
     const user = currentUser(req.user!.id);
-    startSession(res, user);
-    res.json({ user: toPublicUser(user), recoveryCodes });
+    if (typeof req.body?.password !== 'string' ||
+        !(await verifyPassword(req.body.password, user.password_hash))) {
+      throw new MfaError('Your password is incorrect.', 401);
+    }
+    const challenge = req.body?.challenge;
+    if (typeof challenge !== 'string' || !/^[0-9a-f]{64}$/.test(challenge)) {
+      throw new MfaError('Two-factor setup expired or changed. Please start again.');
+    }
+    const recoveryCodes = enableMfa(user, readCode(req.body), req.cookies[AUTH_COOKIE_NAME], challenge);
+    // Enabling ends the other sessions, so this one needs a new cookie.
+    const updatedUser = currentUser(req.user!.id);
+    startSession(res, updatedUser);
+    res.set('Cache-Control', 'no-store');
+    res.json({ user: toPublicUser(updatedUser), recoveryCodes });
   } catch (err) {
     next(err);
   }

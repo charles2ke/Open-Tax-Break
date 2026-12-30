@@ -140,8 +140,18 @@ describe('validateTaxCalculationInput investor and residency fields', () => {
       broughtForwardLosses: [{ incurredIn: 'FY2023-24', kind: 'business', amount: 10 }],
       foreignIncome: [{ country: 'US', head: 'dividend', amount: 100, taxPaid: 25 }],
       foreignAssets: [{ country: 'US', kind: 'esopRsu', description: 'Employer shares' }],
+      esopRsu: { gainSource: 'indianUnlisted', longTermGain: 100 },
     };
     expect(validateTaxCalculationInput(input)).toEqual(input);
+  });
+
+  it('continues accepting legacy employer-share gains without a source', () => {
+    const input = {
+      ...base,
+      residency: 'nonResident',
+      esopRsu: { longTermGain: 100 },
+    };
+    expect(validateTaxCalculationInput(input).esopRsu).toEqual(input.esopRsu);
   });
 
   it.each([
@@ -154,6 +164,7 @@ describe('validateTaxCalculationInput investor and residency fields', () => {
     { foreignIncome: [{ country: 'US', head: 'salary' }] },
     { foreignAssets: 'none' },
     { foreignAssets: [undefined] },
+    { esopRsu: { gainSource: 'domestic', longTermGain: 100 } },
   ])('rejects %j', (fields) => {
     expect(() => validateTaxCalculationInput({ ...base, ...fields })).toThrow(ValidationError);
   });

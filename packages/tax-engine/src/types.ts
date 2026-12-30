@@ -153,12 +153,19 @@ export interface ForeignAssetEntry {
 }
 
 /** Employer share awards. */
+export type EsopShareGainSource = 'indianUnlisted' | 'foreign';
+
 export interface EsopRsuInput {
   /** Value taxed as a salary perquisite on exercise or vesting. */
   perquisiteValue?: number;
-  /** Gain on foreign or unlisted shares held for up to 24 months, taxed at slab rates. */
+  /**
+   * Whether the gains below are from Indian unlisted shares or foreign shares. If omitted, gains
+   * are conservatively treated as Indian unlisted shares for non-residents and RNORs.
+   */
+  gainSource?: EsopShareGainSource;
+  /** Gain on employer shares held for up to 24 months, taxed at slab rates. */
   shortTermGain?: number;
-  /** Gain on foreign or unlisted shares held for more than 24 months (Section 112). */
+  /** Gain on employer shares held for more than 24 months (Section 112). */
   longTermGain?: number;
 }
 
@@ -973,6 +980,8 @@ export interface TaxBreakdown {
   /** HRA exempt under Section 10(13A); always 0 under the new regime. */
   hraExemption: number;
   // The fields below are missing from returns saved before they were introduced.
+  /** House-property income or loss before inter-head loss set-off. */
+  housePropertyIncomeBeforeSetOff?: number;
   /** Business and trading income included in `grossTotalIncome` after set-off. */
   businessIncomeAfterSetOff?: number;
   business?: BusinessIncomeBreakdown;

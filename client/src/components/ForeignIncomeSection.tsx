@@ -1,4 +1,5 @@
 import type {
+  EsopShareGainSource,
   ForeignAssetEntry,
   ForeignAssetKind,
   ForeignIncomeEntry,
@@ -26,6 +27,11 @@ const ASSET_KINDS: { value: ForeignAssetKind; label: string }[] = [
   { value: 'esopRsu', label: 'ESOP / RSU shares' },
   { value: 'property', label: 'Property' },
   { value: 'other', label: 'Other' },
+];
+
+const ESOP_GAIN_SOURCES: { value: EsopShareGainSource; label: string }[] = [
+  { value: 'indianUnlisted', label: 'Indian unlisted shares' },
+  { value: 'foreign', label: 'Foreign shares' },
 ];
 
 function replaceAt<T>(list: T[], index: number, patch: Partial<T>): T[] {
@@ -60,19 +66,25 @@ export function ForeignIncomeSection({ form, onChange }: Props) {
             onChange={(v) => updateEsop({ perquisiteValue: v })}
             helpText="Taxed as salary. Leave empty if your Form 16 salary already includes it as a perquisite."
           />
+          <SelectField
+            label="Share issuer"
+            value={form.esopRsu.gainSource ?? 'indianUnlisted'}
+            options={ESOP_GAIN_SOURCES}
+            onChange={(gainSource) => updateEsop({ gainSource })}
+          />
           <NumberField
             label="Gain on Shares Held up to 24 Months"
             example="₹40,000"
             value={form.esopRsu.shortTermGain}
             onChange={(v) => updateEsop({ shortTermGain: v })}
-            helpText="Foreign or unlisted shares: sale value less the value already taxed on vesting. Taxed at slab rates."
+            helpText="Sale value less the value already taxed on vesting. Taxed at slab rates. Indian unlisted-share gains are taxable even if you are a non-resident; foreign-share gains are included only for residents."
           />
           <NumberField
             label="Gain on Shares Held over 24 Months"
             example="₹1,50,000"
             value={form.esopRsu.longTermGain}
             onChange={(v) => updateEsop({ longTermGain: v })}
-            helpText="Taxed under Section 112."
+            helpText="Taxed under Section 112. Indian unlisted-share gains are taxable even if you are a non-resident; foreign-share gains are included only for residents."
           />
         </div>
       </div>

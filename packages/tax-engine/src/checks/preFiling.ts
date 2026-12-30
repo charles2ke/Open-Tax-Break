@@ -112,11 +112,22 @@ export function runPreFilingChecks(
     add('form-67', 'info', 'File Form 67 to claim the foreign tax credit.');
   }
   if (
+    input.esopRsu?.gainSource === undefined &&
+    ((input.esopRsu?.shortTermGain ?? 0) > 0 || (input.esopRsu?.longTermGain ?? 0) > 0)
+  ) {
+    add(
+      'esop-gain-source',
+      'warning',
+      'Employer-share gains have no source selected. They are conservatively assumed to be Indian unlisted shares; select foreign shares if applicable.',
+    );
+  }
+  if (
     (input.residency ?? 'resident') === 'resident' &&
     (input.foreignAssets ?? []).length === 0 &&
     ((input.foreignIncome ?? []).length > 0 ||
-      (input.esopRsu?.shortTermGain ?? 0) > 0 ||
-      (input.esopRsu?.longTermGain ?? 0) > 0)
+      (input.esopRsu?.gainSource !== 'indianUnlisted' &&
+        ((input.esopRsu?.shortTermGain ?? 0) > 0 ||
+          (input.esopRsu?.longTermGain ?? 0) > 0)))
   ) {
     add('schedule-fa', 'warning', 'Foreign income or shares are entered but no foreign asset. Residents must list every foreign asset in Schedule FA.');
   }
