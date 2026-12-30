@@ -131,7 +131,8 @@ available on the demo.
   for disposals from 7 October 2026) after the EUR 1,270 annual exemption
   and losses forward. The tapered PRSI credit for weekly pay of EUR 352.01 to 424 (assuming even pay
   over the year) and the reduced USC rates for full medical card holders and people aged 70 or over
-  are applied.
+  are applied. People aged 70 or over have no employee PRSI; younger full medical card holders
+  remain liable for employee PRSI.
 - A detailed 2026 Netherlands estimate for a resident below the AOW age covering Box 1 salary,
   holiday allowance (vakantiegeld), bonus and taxable benefits, the 30% ruling (30% of employment
   income up to the EUR 262,000 norm), deductible pension contributions, the owner-occupied home
@@ -159,8 +160,10 @@ available on the demo.
   (all 50 states plus DC) using 2026 brackets for your filing status, applied to gross income less
   the state's deduction and exemption. Local income tax is built in for New York City, Yonkers,
   Philadelphia, Detroit and Maryland's counties and Baltimore; elsewhere you can enter your local
-  rate. Most state credits and special rules are left out. A few states' figures are preliminary or
-  approximate; the form notes this for the state you pick.
+  rate and select its base (state taxable income, wages and self-employment income, gross income, or
+  state income tax). State taxable income includes taxable investment income; without a selected
+  state, it uses gross income. Most state credits and special rules are left out. A few states'
+  figures are preliminary or approximate; the form notes this for the state you pick.
 - A detailed Singapore estimate for Year of Assessment 2026 covering salary, bonus, director's
   fees, taxable benefits, rental and other income, employment expenses, the 250% deduction for
   approved donations, earned income relief by age band, CPF, CPF cash top-up and SRS reliefs,

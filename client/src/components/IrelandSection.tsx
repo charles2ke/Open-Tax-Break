@@ -20,7 +20,8 @@ export interface IrelandFormState {
   capitalLossesForward: number;
   medicalExpenses: number;
   rentPaid: number;
-  reducedUsc: boolean;
+  medicalCard: boolean;
+  aged70OrOver: boolean;
 }
 
 export const initialIrelandFormState: IrelandFormState = {
@@ -38,7 +39,8 @@ export const initialIrelandFormState: IrelandFormState = {
   capitalLossesForward: 0,
   medicalExpenses: 0,
   rentPaid: 0,
-  reducedUsc: false,
+  medicalCard: false,
+  aged70OrOver: false,
 };
 
 const FILING_STATUS_OPTIONS: { value: IrelandFilingStatus; label: string }[] = [
@@ -76,7 +78,8 @@ export function toIrelandTaxCalculationInput(form: IrelandFormState): IrelandTax
     },
     medicalExpenses: form.medicalExpenses,
     rentPaid: form.rentPaid,
-    reducedUsc: form.reducedUsc,
+    medicalCard: form.medicalCard,
+    aged70OrOver: form.aged70OrOver,
   };
 }
 
@@ -134,20 +137,30 @@ export function IrelandSection({ form, onChange, step }: Props) {
               helpText="Enter the lower earner's income (you or your spouse/civil partner). This extends your standard rate cut-off point by up to €35,000 and adds a second employee tax credit."
             />
           )}
-          <label className="flex items-start gap-2 text-sm text-slate-700">
-            <input
-              type="checkbox"
-              checked={form.reducedUsc}
-              onChange={(e) => update({ reducedUsc: e.target.checked })}
-              className="mt-1"
-            />
-            <span>
-              I hold a full medical card or am aged 70 or over
-              <span className="block text-xs text-slate-500">
-                Reduced USC rates apply when your total income is €60,000 or less.
-              </span>
-            </span>
-          </label>
+          <div className="space-y-2">
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.medicalCard}
+                onChange={(e) => update({ medicalCard: e.target.checked })}
+                className="mt-1"
+              />
+              <span>I hold a full medical card</span>
+            </label>
+            <label className="flex items-start gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={form.aged70OrOver}
+                onChange={(e) => update({ aged70OrOver: e.target.checked })}
+                className="mt-1"
+              />
+              <span>I am aged 70 or over</span>
+            </label>
+            <p className="text-xs text-slate-500">
+              Reduced USC rates apply to a full medical card holder or someone aged 70 or over when
+              total income is €60,000 or less. People aged 70 or over have no employee PRSI.
+            </p>
+          </div>
         </section>
       )}
 

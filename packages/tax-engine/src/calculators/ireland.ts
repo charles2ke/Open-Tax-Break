@@ -156,7 +156,8 @@ export function irelandWeeklyPrsi(weeklyEarnings: number, rate: number = PRSI_RA
 }
 
 /** Annual Class A employee PRSI, assuming gross income is earned evenly over 52 weeks. */
-export function irelandPrsi(grossIncome: number): number {
+export function irelandPrsi(grossIncome: number, aged70OrOver?: boolean): number {
+  if (aged70OrOver) return 0;
   return round2(irelandWeeklyPrsi(grossIncome / WEEKS_PER_YEAR) * WEEKS_PER_YEAR);
 }
 
@@ -207,8 +208,10 @@ export function calculateIrelandTax(input: IrelandTaxCalculationInput): Internat
   // Credits are non-refundable: they can reduce income tax to zero but never below it.
   const taxCredits = round2(Math.min(incomeTax, availableCredits));
 
-  const universalSocialCharge = irelandUsc(grossIncome, input.reducedUsc);
-  const prsi = irelandPrsi(grossIncome);
+  const aged70OrOver = Boolean(input.aged70OrOver);
+  const reducedUsc = Boolean(input.medicalCard || aged70OrOver || input.reducedUsc);
+  const universalSocialCharge = irelandUsc(grossIncome, reducedUsc);
+  const prsi = irelandPrsi(grossIncome, aged70OrOver);
 
   const capitalGain = round2(
     positive(input.shares?.shareSaleProceeds) -
@@ -240,9 +243,11 @@ export function calculateIrelandTax(input: IrelandTaxCalculationInput): Internat
       pensionRelief,
       standardRateCutOff,
       universalSocialCharge,
-      reducedUscApplied: irelandReducedUscApplies(grossIncome, input.reducedUsc),
+      reducedUscApplied: irelandReducedUscApplies(grossIncome, reducedUsc),
       prsi,
-      prsiCredit: round2(irelandWeeklyPrsiCredit(grossIncome / WEEKS_PER_YEAR) * WEEKS_PER_YEAR),
+      prsiCredit: aged70OrOver
+        ? 0
+        : round2(irelandWeeklyPrsiCredit(grossIncome / WEEKS_PER_YEAR) * WEEKS_PER_YEAR),
       capitalGain,
       taxableCapitalGain,
       capitalGainsTax,

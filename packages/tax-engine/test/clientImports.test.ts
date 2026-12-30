@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { reconcile } from '../src';
+import {
+  calculateTaxForRegime,
+  buildItrRecommenderInput,
+  recommendItrForm,
+  reconcile,
+} from '../src';
 import {
   applyCapitalGainsImport,
   applyForm26ASSummary,
@@ -39,6 +44,35 @@ function statement(
 }
 
 describe('client statement imports', () => {
+  it.each([
+    { peakValue: 100000, closingValue: 0 },
+    { peakValue: 0, closingValue: 100000 },
+  ])('retains valuation-only foreign assets: %o', (values) => {
+    const asset = { country: '', kind: 'equity' as const, description: '', ...values };
+    const input = toTaxCalculationInput({ ...initialFormState, foreignAssets: [asset] });
+    expect(input.foreignAssets).toEqual([asset]);
+    expect(
+      recommendItrForm(buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new')))
+        .recommendedForm,
+    ).toBe('ITR-2');
+  });
+
+  it('drops only blank foreign asset rows', () => {
+    const input = toTaxCalculationInput({
+      ...initialFormState,
+      foreignAssets: [
+        { country: ' ', kind: 'equity', description: ' ', peakValue: 0, closingValue: 0 },
+        { country: '', kind: 'bank', description: '' },
+        { country: 'US', kind: 'bank', description: '' },
+        { country: '', kind: 'other', description: 'Holding' },
+      ],
+    });
+    expect(input.foreignAssets).toEqual([
+      { country: 'US', kind: 'bank', description: '' },
+      { country: '', kind: 'other', description: 'Holding' },
+    ]);
+  });
+
   it('updates only covered classes and replaces imported losses after manual edits and reimports', () => {
     let form: FormState = {
       ...initialFormState,

@@ -35,4 +35,18 @@ describe('US local income tax', () => {
     const custom = calculateUsTax({ ...input, localTaxRate: 2 });
     expect(custom.totalTaxLiability - withoutLocal).toBeCloseTo(1000, 2);
   });
+
+  it('applies custom local rates to the selected base, including investment income only when applicable', () => {
+    const input = {
+      country: 'us',
+      annualIncome: 50000,
+      interestIncome: 10000,
+      localTaxRate: 2,
+    } as const;
+    const earnedIncomeTax = calculateUsTax({ ...input, localTaxBase: 'earnedIncome' }).localTax;
+    const grossIncomeTax = calculateUsTax({ ...input, localTaxBase: 'grossIncome' }).localTax;
+
+    expect(earnedIncomeTax).toBe(1000);
+    expect(grossIncomeTax).toBe(1200);
+  });
 });

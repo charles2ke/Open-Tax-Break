@@ -148,6 +148,28 @@ describe('parseAis', () => {
 });
 
 describe('parseForm16Text', () => {
+  it.each([
+    '(as per Form No. 12BA, wherever applicable)',
+    '(as per Form No.\n12BA, wherever applicable)',
+    '(as per Form No. 12BA, reference ABC123Z)',
+  ])('skips identifiers in wrapped labels: %s', (reference) => {
+    const summary = parseForm16Text(
+      `Salary as per provisions contained in section 17(1) 10,00,000.00
+Value of perquisites under section 17(2)
+${reference}
+50,000.00
+(c) Profits in lieu of salary under section 17(3)
+${reference}
+25,000.50`,
+    );
+    expect(summary).toMatchObject({
+      salary: 1000000,
+      perquisites: 50000,
+      profitsInLieu: 25000.5,
+      grossSalary: 1075000.5,
+    });
+  });
+
   it('reads salary, deductions and TDS from the sample', () => {
     const summary = parseForm16Text(fixture('form16-sample.txt'));
     expect(summary).toMatchObject({

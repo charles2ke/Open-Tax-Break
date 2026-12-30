@@ -14,6 +14,7 @@ import {
   TaxCalculationInput,
   TaxCountry,
   TaxesPaidBreakdown,
+  UsLocalTaxBaseKind,
   UsState,
 } from '@tax-break/tax-engine';
 
@@ -64,6 +65,12 @@ const UK_AMOUNT_FIELDS = [
   'giftAidDonations',
 ];
 const VALID_US_FILING_STATUSES = ['single', 'marriedJoint', 'marriedSeparate', 'headOfHousehold'];
+const VALID_US_LOCAL_TAX_BASES: UsLocalTaxBaseKind[] = [
+  'stateTaxableIncome',
+  'earnedIncome',
+  'grossIncome',
+  'stateTax',
+];
 const US_AMOUNT_FIELDS = [
   'bonus',
   'selfEmploymentIncome',
@@ -553,6 +560,7 @@ function validateUsFields(input: Record<string, unknown>): void {
     }
   }
   assertOneOf(input.filingStatus, VALID_US_FILING_STATUSES, 'filingStatus');
+  assertOneOf(input.localTaxBase, VALID_US_LOCAL_TAX_BASES, 'localTaxBase');
   if (input.locality !== undefined) {
     const localities = listUsLocalities(input.state as UsState | undefined);
     if (input.state === undefined || !localities.some(({ code }) => code === input.locality)) {
@@ -568,6 +576,8 @@ function validateUsFields(input: Record<string, unknown>): void {
 }
 
 function validateIrelandFields(input: Record<string, unknown>): void {
+  assertBoolean(input.medicalCard, 'medicalCard');
+  assertBoolean(input.aged70OrOver, 'aged70OrOver');
   assertBoolean(input.reducedUsc, 'reducedUsc');
   assertNonNegativeNumber(input.bonus, 'bonus');
   assertNonNegativeNumber(input.taxableBenefits, 'taxableBenefits');

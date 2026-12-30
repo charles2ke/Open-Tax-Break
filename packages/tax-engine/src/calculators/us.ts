@@ -262,7 +262,16 @@ export function calculateUsTax(input: UsTaxCalculationInput): InternationalTaxRe
           },
           filingStatus,
         )
-      : round2((stateTaxableIncome * positive(input.localTaxRate)) / 100);
+      : round2(
+          ({
+            stateTaxableIncome,
+            earnedIncome: wages + selfEmploymentIncome,
+            grossIncome,
+            stateTax: stateResult?.stateTax ?? 0,
+          }[input.localTaxBase ?? 'stateTaxableIncome'] *
+            positive(input.localTaxRate)) /
+            100,
+        );
   const totalTaxLiability = round2(
     incomeTax -
       taxCredits +

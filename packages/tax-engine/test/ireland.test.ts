@@ -87,6 +87,40 @@ describe('calculateIrelandTax', () => {
     expect(result.totalTaxLiability).toBe(0);
   });
 
+  it('exempts employee PRSI for someone aged 70 or over but applies reduced USC', () => {
+    const result = calculateIrelandTax({
+      country: 'ireland',
+      annualIncome: 50000,
+      aged70OrOver: true,
+    });
+
+    expect(result.ireland.reducedUscApplied).toBe(true);
+    expect(result.ireland.prsi).toBe(0);
+    expect(result.ireland.prsiCredit).toBe(0);
+  });
+
+  it('retains employee PRSI for a younger full medical card holder', () => {
+    const result = calculateIrelandTax({
+      country: 'ireland',
+      annualIncome: 50000,
+      medicalCard: true,
+    });
+
+    expect(result.ireland.reducedUscApplied).toBe(true);
+    expect(result.ireland.prsi).toBeCloseTo(2118.75, 2);
+  });
+
+  it('keeps the legacy reducedUsc flag compatible', () => {
+    const result = calculateIrelandTax({
+      country: 'ireland',
+      annualIncome: 50000,
+      reducedUsc: true,
+    });
+
+    expect(result.ireland.reducedUscApplied).toBe(true);
+    expect(result.ireland.prsi).toBeCloseTo(2118.75, 2);
+  });
+
   it('charges CGT at the 31% standard rate on share sales after the annual exemption', () => {
     const result = calculateIrelandTax({
       country: 'ireland',

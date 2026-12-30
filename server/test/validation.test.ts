@@ -232,9 +232,12 @@ describe('validateInternationalTaxCalculationInput country fields', () => {
     { country: 'uk', scottishTaxpayer: 'yes' },
     { country: 'uk', selfEmploymentIncome: -1 },
     { country: 'ireland', reducedUsc: 1 },
+    { country: 'ireland', medicalCard: 1 },
+    { country: 'ireland', aged70OrOver: 1 },
     { country: 'us', state: 'CA', locality: 'NY-NYC' },
     { country: 'us', locality: 'NY-NYC' },
     { country: 'us', localTaxRate: 50 },
+    { country: 'us', localTaxBase: 'investmentIncome' },
     { country: 'us', filingStatus: 'other' },
   ])('rejects %j', (fields) => {
     expect(() =>
@@ -244,6 +247,16 @@ describe('validateInternationalTaxCalculationInput country fields', () => {
 
   it('accepts a listed locality', () => {
     const input = { country: 'us', annualIncome: 50000, state: 'NY', locality: 'NY-NYC' };
+    expect(validateInternationalTaxCalculationInput(input)).toEqual(input);
+  });
+
+  it('accepts a supported custom local tax base', () => {
+    const input = {
+      country: 'us',
+      annualIncome: 50000,
+      localTaxRate: 1.5,
+      localTaxBase: 'earnedIncome',
+    };
     expect(validateInternationalTaxCalculationInput(input)).toEqual(input);
   });
 });

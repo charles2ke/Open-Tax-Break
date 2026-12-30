@@ -340,9 +340,13 @@ export type IrelandTaxCalculationInput = InternationalTaxCalculationBase & {
   /** Rent paid on a principal private residence, relieved at 20% up to the rent tax credit cap. */
   rentPaid?: number;
   /**
-   * Whether you hold a full medical card or are aged 70 or over. The reduced USC rates then apply
-   * when total income is EUR 60,000 or less.
+   * Whether you hold a full medical card. The reduced USC rates apply when total income is EUR
+   * 60,000 or less.
    */
+  medicalCard?: boolean;
+  /** Whether the taxpayer is aged 70 or over. This exempts employee PRSI and also qualifies for reduced USC when income is EUR 60,000 or less. */
+  aged70OrOver?: boolean;
+  /** Legacy reduced-USC flag retained for API compatibility. */
   reducedUsc?: boolean;
   state?: never;
 };
@@ -477,11 +481,19 @@ export type UsTaxCalculationInput = InternationalTaxCalculationBase & {
   /** City or county of residence that levies its own income tax; must be in `state`. */
   locality?: UsLocality;
   /**
-   * Local income tax rate in percent, for a locality that is not listed. Charged on state taxable
-   * income (gross income when no state is chosen) and ignored when `locality` is set.
+   * Tax base for a custom local income tax rate. Defaults to `stateTaxableIncome`, which includes
+   * taxable investment income and falls back to gross income when no state is selected.
+   */
+  localTaxBase?: UsLocalTaxBaseKind;
+  /**
+   * Local income tax rate in percent, for a locality that is not listed. Applied to `localTaxBase`
+   * (state taxable income, or gross income when no state is chosen) and ignored when `locality` is set.
    */
   localTaxRate?: number;
 };
+
+/** Income or state-tax base used to estimate a custom flat local income tax. */
+export type UsLocalTaxBaseKind = 'stateTaxableIncome' | 'earnedIncome' | 'grossIncome' | 'stateTax';
 
 /** Age band on 31 December that sets the Singapore earned income relief. */
 export type SingaporeAgeBand = 'below55' | '55to59' | '60plus';

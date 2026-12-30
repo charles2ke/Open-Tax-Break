@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type {
   UsFilingStatus,
   UsLocality,
+  UsLocalTaxBaseKind,
   UsState,
   UsTaxCalculationInput,
 } from '@tax-break/tax-engine';
@@ -16,6 +17,7 @@ export interface UsFormState {
   filingStatus: UsFilingStatus;
   state: UsState | '';
   locality: UsLocality | '';
+  localTaxBase: UsLocalTaxBaseKind;
   localTaxRate: number;
   annualIncome: number;
   bonus: number;
@@ -38,6 +40,7 @@ export const initialUsFormState: UsFormState = {
   filingStatus: 'single',
   state: 'CA',
   locality: '',
+  localTaxBase: 'stateTaxableIncome',
   localTaxRate: 0,
   annualIncome: 0,
   bonus: 0,
@@ -68,7 +71,9 @@ export function toUsTaxCalculationInput(form: UsFormState): UsTaxCalculationInpu
     country: 'us',
     filingStatus: form.filingStatus,
     ...(form.state ? { state: form.state } : {}),
-    ...(form.locality ? { locality: form.locality } : { localTaxRate: form.localTaxRate }),
+    ...(form.locality
+      ? { locality: form.locality }
+      : { localTaxBase: form.localTaxBase, localTaxRate: form.localTaxRate }),
     annualIncome: form.annualIncome,
     bonus: form.bonus,
     selfEmploymentIncome: form.selfEmploymentIncome,
@@ -190,13 +195,32 @@ export function UsSection({ form, onChange, step }: Props) {
               </label>
             )}
             {!form.locality && (
-              <NumberField
-                label="Local income tax rate (%)"
-                example="1.5"
-                value={form.localTaxRate}
-                onChange={(v) => update({ localTaxRate: Math.min(v, 20) })}
-                helpText="If your city, county or school district taxes income, enter its resident rate. Leave empty if it does not."
-              />
+              <>
+                <label className="block">
+                  <span className="text-sm font-medium text-slate-700">Local tax base</span>
+                  <select
+                    className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
+                    value={form.localTaxBase}
+                    onChange={(e) => update({ localTaxBase: e.target.value as UsLocalTaxBaseKind })}
+                  >
+                    <option value="stateTaxableIncome">State taxable income</option>
+                    <option value="earnedIncome">Wages and self-employment income</option>
+                    <option value="grossIncome">Gross income</option>
+                    <option value="stateTax">State income tax (surcharge)</option>
+                  </select>
+                  <span className="mt-1 block text-xs text-slate-500">
+                    Choose the base your locality uses. State taxable and gross income include
+                    investment income; without a state, state taxable income uses gross income.
+                  </span>
+                </label>
+                <NumberField
+                  label="Local income tax rate (%)"
+                  example="1.5"
+                  value={form.localTaxRate}
+                  onChange={(v) => update({ localTaxRate: Math.min(v, 20) })}
+                  helpText="If your city, county or school district taxes income, enter its resident rate. Leave empty if it does not."
+                />
+              </>
             )}
             <NumberField
               label="Children under 17"

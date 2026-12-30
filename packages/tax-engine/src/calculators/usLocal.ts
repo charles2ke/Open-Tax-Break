@@ -55,8 +55,8 @@ function maryland(name: string, brackets: UsLocalTaxConfig['brackets']): UsLocal
 
 /**
  * 2026 resident local income taxes. Other localities (e.g. Ohio municipalities and Indiana
- * counties) are covered by entering a flat rate instead. Philadelphia uses the rate in force from
- * 1 July 2026 for the whole year.
+ * counties) are covered by entering a flat rate and selecting its income or state-tax base.
+ * Philadelphia uses the rate in force from 1 July 2026 for the whole year.
  */
 export const US_LOCAL_TAX_CONFIGS: Record<UsLocality, UsLocalTaxConfig> = {
   'NY-NYC': {

@@ -32,7 +32,7 @@ export interface Form16Summary {
 
 export class Form16ParseError extends Error {}
 
-const AMOUNT = /(?<![\d.(])-?\d[\d,]*(?:\.\d{1,2})?(?![\d(]|\.\d)/g;
+const AMOUNT = /(?<![\w.(])-?\d[\d,]*(?:\.\d{1,2})?(?![\w(]|\.\d)/g;
 /** How many following lines may hold the amounts of a wrapped row. */
 const LOOKAHEAD_LINES = 3;
 /** The start of another row of the form: "(a)", "2.", "(ii)". */

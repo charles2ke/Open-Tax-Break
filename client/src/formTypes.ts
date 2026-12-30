@@ -197,7 +197,11 @@ export function toTaxCalculationInput(form: FormState): TaxCalculationInput {
     // Rows added but left blank are dropped.
     foreignIncome: form.foreignIncome.filter((entry) => entry.amount > 0),
     foreignAssets: form.foreignAssets.filter(
-      (entry) => entry.country.trim() !== '' || entry.description.trim() !== '',
+      (entry) =>
+        entry.country.trim() !== '' ||
+        entry.description.trim() !== '' ||
+        (entry.peakValue ?? 0) > 0 ||
+        (entry.closingValue ?? 0) > 0,
     ),
     broughtForwardLosses: form.broughtForwardLosses.filter((entry) => entry.amount > 0),
     taxAlreadyPaid: form.taxAlreadyPaid,
