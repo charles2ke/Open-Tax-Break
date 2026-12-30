@@ -420,6 +420,7 @@ secrets. The generated ITR JSON is schema-shaped but must be validated against y
 current ITD schema before filing for real.
 The generator includes ESOP/RSU vesting value as salary perquisites, but rejects share-sale gains
 and other income the selected form cannot report rather than silently omitting them.
+HUF returns cannot be exported until separate Karta verification details are supported.
 Older saved returns without the pre-set-off income-head details needed for export must be
 recalculated before generating ITR JSON.
 

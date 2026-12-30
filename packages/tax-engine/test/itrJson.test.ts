@@ -125,6 +125,23 @@ describe('generateItrJson', () => {
     expect(section(json, 'ITR.ITR4.Form_ITR4').Description).toBe('Sugam');
   });
 
+  it.each([
+    { taxpayerType: 'huf' as const },
+    { otherIncomeSources: { isHuf: true } },
+  ])('rejects HUF exports without Karta verification details: %o', (huf) => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      ...huf,
+      businessIncome: { presumptive: { scheme: '44AD', digitalReceipts: 10000000 } },
+    };
+    const result = compareRegimes(input);
+    for (const form of ['ITR-1', 'ITR-4'] as const) {
+      expect(() => build({ form, input, result })).toThrow(
+        'HUF ITR export is not supported because separate Karta verification details are required.',
+      );
+    }
+  });
+
   it('preserves ITR-4 business and house-property income heads before loss set-off', () => {
     const input: TaxCalculationInput = {
       ...INPUT,

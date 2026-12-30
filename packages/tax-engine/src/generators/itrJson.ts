@@ -316,6 +316,11 @@ function assertFormCoversIncome(
   breakdown: TaxBreakdown,
 ): void {
   const facts = buildItrRecommenderInput(input, breakdown);
+  if (facts.isHuf) {
+    throw new ItrJsonError(
+      'HUF ITR export is not supported because separate Karta verification details are required.',
+    );
+  }
   const hasUnsupportedBusiness =
     facts.hasBusinessOrProfessionIncome &&
     (form === 'ITR-1' || !facts.isPresumptiveTaxationScheme);
@@ -325,7 +330,6 @@ function assertFormCoversIncome(
     facts.hasForeignAssetsOrIncome ||
     facts.hasLossesToCarryForward ||
     facts.isResidentIndividual === false ||
-    (form === 'ITR-1' && facts.isHuf) ||
     (input.vda?.gains ?? 0) > 0 ||
     (input.vda?.losses ?? 0) > 0
   ) {

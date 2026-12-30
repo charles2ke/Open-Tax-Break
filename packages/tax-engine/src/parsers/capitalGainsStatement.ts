@@ -203,15 +203,6 @@ const hasHeader = (pattern: RegExp) => (headers: string[]) =>
 /** Known layouts, most specific first; `india-broker` accepts any remaining statement. */
 const FORMATS: CapitalGainsFormatDefinition[] = [
   {
-    id: 'us-1099b',
-    label: 'US Form 1099-B',
-    currency: 'USD',
-    dayFirst: false,
-    detect: (headers) =>
-      headers.some((header) => /cost or other basis|date acquired|date sold|wash sale/.test(header)) &&
-      headers.some((header) => /\bproceeds\b/.test(header)),
-  },
-  {
     id: 'india-crypto',
     label: 'Indian crypto exchange (VDA)',
     currency: 'INR',
@@ -222,6 +213,15 @@ const FORMATS: CapitalGainsFormatDefinition[] = [
       ['security', /^(crypto|cryptocurrency|coin|token|vda|virtual digital asset)( (name|pair|symbol|asset))?$/],
     ],
     defaultAssetClass: 'vda',
+  },
+  {
+    id: 'us-1099b',
+    label: 'US Form 1099-B',
+    currency: 'USD',
+    dayFirst: false,
+    detect: (headers) =>
+      headers.some((header) => /cost or other basis|date acquired|date sold|wash sale/.test(header)) &&
+      headers.some((header) => /\bproceeds\b/.test(header)),
   },
   {
     id: 'india-fno',

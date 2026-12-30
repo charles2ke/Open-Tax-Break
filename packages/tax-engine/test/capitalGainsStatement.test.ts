@@ -63,6 +63,24 @@ describe('parseCapitalGainsStatement', () => {
     expect(summary.us).toEqual({ shortTermGains: 0, longTermGains: 2200 });
   });
 
+  it('keeps a crypto layout with US-style headers as Indian crypto', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Crypto,Date acquired,Date sold,Proceeds,Cost or other basis,Term',
+        'BTC,01-04-2025,01-06-2025,"150,000.00","100,000.00",Short',
+      ].join('\n'),
+    );
+
+    expect(summary.format).toBe('india-crypto');
+    expect(summary.currency).toBe('INR');
+    expect(summary.vda).toEqual({
+      gains: 50000,
+      losses: 0,
+      saleConsideration: 150000,
+      tdsDeducted: 0,
+    });
+  });
+
   it('reads a crypto statement with Coin, Buy Date, Sell Date, Cost, Proceeds and TDS', () => {
     const summary = parseCapitalGainsStatement(
       [
