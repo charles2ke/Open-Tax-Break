@@ -175,7 +175,7 @@ later by a mobile app or any other consumer, without duplicating tax logic.
 
 ### Prerequisites
 
-- Node.js 22+ (required by `better-sqlite3` 13)
+- Node.js `^22.18.0`, `^24.0.0`, or `>=26.0.0` (required by the locked tools and `better-sqlite3` 13)
 - npm 10+
 
 ### Install
@@ -225,11 +225,19 @@ server creates a local SQLite database (see `DB_PATH`) with the required tables.
 - `POST /api/tax-returns`, `GET /api/tax-returns`, `GET /api/tax-returns/:id`,
   `DELETE /api/tax-returns/:id` — save, list, fetch, and delete a calculation against the
   authenticated user's account (requires login).
+  The server recalculates using current configuration and ignores the supplied `result`.
+  The UI supplies an optional `expectedResult`; if it differs from the current calculation,
+  the server returns 409 with the current result and saves nothing. Review the updated result
+  and save again. Older callers without `expectedResult` continue to save as before.
+  With an older server that does not support this check, a changed result can already be saved;
+  the results page warns the user and asks for review before showing download links.
 - `GET /api/tax-returns/:id/export/pdf`, `GET /api/tax-returns/:id/export/xlsx` — download a saved
   calculation as a PDF or Excel file.
 - `POST /api/tax-returns/:id/efile` — submits a saved return through the configured e-filing
   provider (**simulated** by default; see [E-filing integration](#e-filing-integration)). Accepts an
-  optional `taxpayer` object (PAN, surname, date of birth) used to generate the ITR JSON.
+  optional `taxpayer` object (PAN, surname, date of birth) used to generate the ITR JSON. If the
+  current calculation differs from the saved result, filing returns 409 and requires recalculation,
+  review, and a new save.
 - `GET /api/tax-returns/:id/efile-status` — re-reads the filing status from the provider.
 - `POST /api/tax-returns/:id/email` — emails the PDF export to the signed-in user.
 - `GET /api/auth/oauth/providers`, `GET /api/auth/oauth/:provider/start`,
@@ -265,7 +273,8 @@ See `server/.env.example` for the full list with descriptions. Key variables:
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Enable Google sign-in. Leave blank to disable.                                   |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Enable GitHub sign-in. Leave blank to disable.                                   |
 | `OAUTH_REDIRECT_BASE_URL` / `OAUTH_SUCCESS_REDIRECT_URL` | Public base URL of the API (used to build the callback URI) and the page users land on after signing in. |
-| `HTTP_TIMEOUT_MS`       | Timeout applied to every outbound integration request (default `10000`).                              |
+| `HTTP_TIMEOUT_MS`       | Timeout applied to every outbound integration request (default `10000`); must keep the full e-filing retry budget within Node's timer limit. |
+| `SHUTDOWN_TIMEOUT_MS`   | Maximum SIGINT/SIGTERM drain time (default `45000`, raised as needed to cover the e-filing retry budget); values above Node's timer limit prevent startup. The host's termination grace period must be longer. |
 
 ### Deploying the API
 
@@ -276,6 +285,10 @@ host's secret store, configure `CORS_ALLOWED_ORIGINS`, and use a persistent `DB_
 `TRUST_PROXY_HOPS` to the exact number of trusted proxies between clients and Express; do not set it
 to a permissive value such as `true`. `/api/health` checks that the SQLite database can be queried.
 The server emits JSON startup/shutdown logs and closes its HTTP server and database on SIGINT/SIGTERM.
+`SHUTDOWN_TIMEOUT_MS` defaults to 45 seconds and is increased when needed to cover two outbound
+requests (ERI token acquisition and filing submission), including their retries. Configure the
+hosting platform's termination grace period to exceed the effective shutdown timeout so accepted
+filings can finish and save their acknowledgements.
 
 Public signup never grants administrator privileges. After creating the intended admin account, a
 trusted operator can promote it using the SQLite database, for example:

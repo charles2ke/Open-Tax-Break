@@ -173,6 +173,7 @@ function AppShell() {
           input={lastInput}
           onBack={() => setView('form')}
           onRequireLogin={() => setView('login')}
+          onUpdateResult={setResult}
           onCompareCountries={(annualIncome, currency, usState) => {
             setComparePrefill({ annualIncome, currency, usState });
             setView('compare');

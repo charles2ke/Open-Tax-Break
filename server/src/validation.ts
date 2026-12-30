@@ -80,13 +80,13 @@ export function validateTaxCalculationInput(body: unknown): TaxCalculationInput 
     if (typeof salary !== 'object' || salary === null) {
       throw new ValidationError('salary must be an object');
     }
-    assertNonNegativeNumber(salary.basic, 'salary.basic');
-    assertNonNegativeNumber(salary.hraReceived, 'salary.hraReceived');
-    assertNonNegativeNumber(salary.rentPaid, 'salary.rentPaid');
-    assertNonNegativeNumber(salary.lta, 'salary.lta');
-    assertNonNegativeNumber(salary.specialAllowance, 'salary.specialAllowance');
+    for (const field of ['basic', 'hraReceived', 'rentPaid', 'lta', 'specialAllowance'] as const) {
+      if (!isNonNegativeNumber(salary[field])) {
+        throw new ValidationError(`salary.${field} must be a non-negative number`);
+      }
+    }
     assertNonNegativeNumber(salary.otherTaxableAllowances, 'salary.otherTaxableAllowances');
-    if (salary.cityType !== undefined && !VALID_CITY_TYPES.includes(salary.cityType as string)) {
+    if (!VALID_CITY_TYPES.includes(salary.cityType as string)) {
       throw new ValidationError(`salary.cityType must be one of: ${VALID_CITY_TYPES.join(', ')}`);
     }
   }
@@ -137,6 +137,8 @@ export function validateTaxCalculationInput(body: unknown): TaxCalculationInput 
         'deductions.section80D.selfAndFamilyPremium',
       );
       assertNonNegativeNumber(section80D.parentsPremium, 'deductions.section80D.parentsPremium');
+      assertBoolean(section80D.selfSenior, 'deductions.section80D.selfSenior');
+      assertBoolean(section80D.parentsSenior, 'deductions.section80D.parentsSenior');
     }
   }
 

@@ -8,6 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useState } from 'react';
 import type {
   ComparisonCurrency,
   InternationalTaxResult,
@@ -25,6 +26,7 @@ interface Props {
   input?: TaxCalculationInput;
   onBack: () => void;
   onRequireLogin?: () => void;
+  onUpdateResult: (result: RegimeComparisonResult) => void;
   /** Opens the country comparison for the estimate's gross salary (and US state, if any). */
   onCompareCountries?: (
     annualIncome: number,
@@ -80,7 +82,15 @@ function ResultsNav({ onBack, onCompare }: { onBack: () => void; onCompare?: () 
   );
 }
 
-export function ResultsView({ result, input, onBack, onRequireLogin, onCompareCountries }: Props) {
+export function ResultsView({
+  result,
+  input,
+  onBack,
+  onRequireLogin,
+  onCompareCountries,
+  onUpdateResult,
+}: Props) {
+  const [reviewState, setReviewState] = useState<'saved' | 'not-saved' | undefined>();
   if ('country' in result) {
     return (
       <InternationalResultsView
@@ -116,6 +126,23 @@ export function ResultsView({ result, input, onBack, onRequireLogin, onCompareCo
             : undefined
         }
       />
+
+      {reviewState && (
+        <div role="alert" className="mb-6 rounded-lg bg-amber-50 p-4 text-amber-900">
+          <p>
+            {reviewState === 'saved'
+              ? 'The server saved a different calculation. The results below have been updated to match your saved return. Please review them before exporting.'
+              : 'The server calculated a different result. Nothing was saved. Review the updated results below, then save again.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => setReviewState(undefined)}
+            className="mt-2 font-semibold underline"
+          >
+            I have reviewed the updated calculation
+          </button>
+        </div>
+      )}
 
       <div className="rounded-lg bg-emerald-50 p-4 text-center">
         <p className="text-sm font-medium text-emerald-800">Recommended Regime</p>
@@ -207,6 +234,7 @@ export function ResultsView({ result, input, onBack, onRequireLogin, onCompareCo
 
       {input && (
         <AdvanceTaxAndItrSection
+          key={JSON.stringify(result)}
           assessmentYear={input.assessmentYear}
           totalTaxLiability={recommended.totalTaxLiability}
           taxAlreadyPaid={input.taxAlreadyPaid ?? 0}
@@ -217,7 +245,16 @@ export function ResultsView({ result, input, onBack, onRequireLogin, onCompareCo
       )}
 
       {input && onRequireLogin && (
-        <SaveExportActions input={input} result={result} onRequireLogin={onRequireLogin} />
+        <SaveExportActions
+          input={input}
+          result={result}
+          onRequireLogin={onRequireLogin}
+          reviewRequired={Boolean(reviewState)}
+          onChangedResult={(currentResult, alreadySaved) => {
+            onUpdateResult(currentResult);
+            setReviewState(alreadySaved ? 'saved' : 'not-saved');
+          }}
+        />
       )}
 
       <p className="mt-10 text-xs text-slate-400">

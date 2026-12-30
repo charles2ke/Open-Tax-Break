@@ -1,9 +1,11 @@
 import { createApp } from './app';
 import { closeDb } from './db';
 import { logger } from './services/logger';
+import { getShutdownTimeoutMs } from './shutdown';
 
 const PORT = process.env.PORT ? Number(process.env.PORT) : 4000;
 
+const shutdownTimeoutMs = getShutdownTimeoutMs();
 const app = createApp();
 
 const server = app.listen(PORT, () => {
@@ -16,9 +18,9 @@ function shutdown(): void {
   if (shuttingDown) return;
   shuttingDown = true;
   const timeout = setTimeout(() => {
-    logger.error('server.shutdown_timeout');
+    logger.error('server.shutdown_timeout', { timeoutMs: shutdownTimeoutMs });
     process.exit(1);
-  }, 10_000);
+  }, shutdownTimeoutMs);
   timeout.unref();
   server.close((error) => {
     clearTimeout(timeout);

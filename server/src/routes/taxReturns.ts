@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { isDeepStrictEqual } from 'node:util';
 import type { ItrForm, TaxCalculationInput } from '@tax-break/tax-engine';
 import { generateItrJson, ItrJsonError, recommendItrForm } from '@tax-break/tax-engine';
 import { requireAuth } from '../auth/middleware';
@@ -38,7 +39,7 @@ function loadOwnedTaxReturn(id: number, userId: number) {
 
 taxReturnsRouter.post('/', (req, res, next) => {
   try {
-    const { assessmentYear, label, input } = req.body ?? {};
+    const { assessmentYear, label, input, expectedResult } = req.body ?? {};
     if (typeof assessmentYear !== 'string' || !assessmentYear) {
       throw new ValidationError('assessmentYear is required');
     }
@@ -48,6 +49,17 @@ taxReturnsRouter.post('/', (req, res, next) => {
     const calculated = recalculateTaxReturn(input, getEffectiveConfig);
     if (assessmentYear !== calculated.input.assessmentYear) {
       throw new ValidationError('assessmentYear must match input.assessmentYear');
+    }
+    if (
+      expectedResult !== undefined &&
+      !isDeepStrictEqual(expectedResult, JSON.parse(JSON.stringify(calculated.result)))
+    ) {
+      res.status(409).json({
+        code: 'calculation_changed',
+        error: 'The calculation has changed. Review the current result before saving.',
+        result: calculated.result,
+      });
+      return;
     }
     const record = createTaxReturn(
       req.user!.id,
@@ -126,6 +138,12 @@ taxReturnsRouter.post('/:id/efile', async (req, res, next) => {
     const { input, result } = recalculateTaxReturn(JSON.parse(record.input_json), getEffectiveConfig);
     if (input.assessmentYear !== record.assessment_year) {
       throw new ValidationError('Saved assessment year does not match calculation input');
+    }
+    if (!isDeepStrictEqual(JSON.parse(JSON.stringify(result)), JSON.parse(record.result_json))) {
+      throw new EFilingError(
+        'The saved calculation no longer matches current tax rules. Recalculate, review, and save it again before filing.',
+        409,
+      );
     }
 
     // Real filing needs the personal details a computation does not: PAN, name, date of birth.

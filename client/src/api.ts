@@ -21,17 +21,19 @@ import {
 
 export class ApiError extends Error {
   status?: number;
+  body?: unknown;
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, body?: unknown) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
 async function parseJsonOrThrow<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: response.statusText }));
-    throw new ApiError(body.error ?? 'Request failed', response.status);
+    throw new ApiError(body.error ?? 'Request failed', response.status, body);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
@@ -213,10 +215,11 @@ export async function saveTaxReturn(
   label: string | undefined,
   input: TaxCalculationInput,
   result: RegimeComparisonResult,
+  expectedResult?: RegimeComparisonResult,
 ): Promise<SavedTaxReturn> {
   return request('/api/tax-returns', {
     method: 'POST',
-    body: JSON.stringify({ assessmentYear, label, input, result }),
+    body: JSON.stringify({ assessmentYear, label, input, result, expectedResult }),
   });
 }
 

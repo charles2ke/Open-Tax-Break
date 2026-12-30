@@ -24,11 +24,35 @@ let dbInstance: Database.Database | undefined;
 
 export function getDb(): Database.Database {
   if (!dbInstance) {
-    dbInstance = new Database(resolveDbPath());
-    dbInstance.pragma('journal_mode = WAL');
-    migrate(dbInstance);
+    const db = new Database(resolveDbPath());
+    try {
+      db.pragma('journal_mode = WAL');
+      migrate(db);
+    } catch (err) {
+      try {
+        db.close();
+      } catch {
+        // Preserve the initialization error.
+      }
+      throw err;
+    }
+    dbInstance = db;
   }
   return dbInstance;
+}
+
+/** Check that the tables and columns used by the application are accessible. */
+export function checkDbReadiness(): void {
+  const db = getDb();
+  for (const query of [
+    'SELECT id, email, password_hash, role, created_at, oauth_provider, oauth_subject, token_version FROM users LIMIT 1',
+    `SELECT id, user_id, assessment_year, label, input_json, result_json, efiling_status,
+      efiling_ack_number, created_at, updated_at, efiling_provider, efiling_checked_at FROM tax_returns LIMIT 1`,
+    'SELECT rate_date, base_currency, rates_json, fetched_at FROM fx_rates LIMIT 1',
+    'SELECT assessment_year, config_json, updated_by, updated_at FROM config_overrides LIMIT 1',
+  ]) {
+    db.prepare(query).get();
+  }
 }
 
 export function closeDb(): void {

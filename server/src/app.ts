@@ -15,7 +15,7 @@ import {
   recommendItrForm,
 } from '@tax-break/tax-engine';
 import { attachUser } from './auth/middleware';
-import { getDb } from './db';
+import { checkDbReadiness } from './db';
 import { getEffectiveConfig, isKnownAssessmentYear } from './db/configRepository';
 import { adminRouter } from './routes/admin';
 import { authRouter } from './routes/auth';
@@ -137,6 +137,15 @@ export function createApp() {
       credentials: true,
     }),
   );
+  app.get('/api/health', (_req: Request, res: Response) => {
+    try {
+      checkDbReadiness();
+      res.json({ status: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'unavailable' });
+    }
+  });
+
   app.use(express.json());
   app.use(cookieParser());
   app.use(csrfOriginCheck(allowedOrigins));
@@ -162,15 +171,6 @@ export function createApp() {
   );
   app.use(globalRateLimiter);
   app.use(attachUser);
-
-  app.get('/api/health', (_req: Request, res: Response) => {
-    try {
-      getDb().prepare('SELECT 1').get();
-      res.json({ status: 'ok' });
-    } catch {
-      res.status(503).json({ status: 'unavailable' });
-    }
-  });
 
   app.get('/api/config/:assessmentYear', (req: Request, res: Response) => {
     const assessmentYear = req.params.assessmentYear;
@@ -250,7 +250,7 @@ export function createApp() {
     if (isIntegrationError(err)) {
       return res.status(err.status).json({ error: err.message });
     }
-    logger.error('request.failed', { errorName: err.name, message: err.message });
+    logger.error('request.failed', { errorName: err.name, message: err.message, stack: err.stack ?? '' });
     return res.status(500).json({ error: 'Internal server error' });
   });
 

@@ -25,6 +25,7 @@ export default [
     },
     plugins: { '@typescript-eslint': tsPlugin },
     rules: {
+      ...tsPlugin.configs['eslint-recommended'].overrides[0].rules,
       ...tsPlugin.configs.recommended.rules,
       ...prettier.rules,
       'no-undef': 'off',

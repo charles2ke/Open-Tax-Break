@@ -2,8 +2,9 @@
 
 ## Development setup
 
-Use Node.js 22 or newer and npm 10 or newer. From the repository root, install the locked workspace
-dependencies:
+Use Node.js `^22.18.0`, `^24.0.0`, or `>=26.0.0`, and npm 10 or newer. These versions satisfy the
+locked workspace tools (including ESLint, Vite, and Vitest). From the repository root, install the
+locked workspace dependencies:
 
 ```bash
 npm ci
