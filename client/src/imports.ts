@@ -122,13 +122,25 @@ export function applyCapitalGainsImport(
 }
 
 export function applyForm26ASSummary(form: FormState, summary: Form26ASSummary): FormState {
+  const { basic, hraReceived, lta, specialAllowance, perquisites, profitsInLieu } = form.salary;
+  const salaryIsEmpty =
+    basic +
+      hraReceived +
+      lta +
+      specialAllowance +
+      perquisites +
+      profitsInLieu +
+      form.esopRsu.perquisiteValue ===
+    0;
   return {
     ...form,
-    salary: {
-      ...form.salary,
-      // Form 26AS reports gross salary, not its component breakdown.
-      specialAllowance: summary.salaryIncome,
-    },
+    salary: salaryIsEmpty
+      ? {
+          ...form.salary,
+          // Form 26AS reports gross salary, not its component breakdown.
+          specialAllowance: summary.salaryIncome,
+        }
+      : form.salary,
     otherIncome: {
       ...form.otherIncome,
       otherInterest: summary.interestIncome,

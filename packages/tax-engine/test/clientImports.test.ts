@@ -160,6 +160,67 @@ describe('client statement imports', () => {
     expect(emptyVda.vda).toMatchObject({ saleConsideration: 500, tdsDeducted: 500 });
   });
 
+  it('preserves a Form 16 salary breakdown when importing Form 26AS and reconciles differences', () => {
+    const form16: Form16Summary = {
+      salary: 1750000,
+      perquisites: 50000,
+      profitsInLieu: 0,
+      grossSalary: 1800000,
+      hraExemption: 0,
+      deductions: { section80C: 0, section80CCD1B: 0, section80D: 0, section80E: 0, section80G: 0 },
+      taxDeducted: 0,
+      warnings: [],
+    };
+    const form26as: Form26ASSummary = {
+      salaryIncome: 1800000,
+      interestIncome: 3000,
+      dividendIncome: 0,
+      otherIncome: 0,
+      advanceAndSelfAssessmentTax: 0,
+      totalTaxPaid: 150000,
+      vdaSaleConsideration: 0,
+      vdaTaxDeducted: 0,
+      sections: [],
+    };
+    const existing = applyForm16(initialFormState, form16);
+    const imported = applyForm26ASSummary(existing, form26as);
+    expect(imported.salary).toEqual(existing.salary);
+    expect(imported.otherIncome.otherInterest).toBe(3000);
+    expect(imported.taxAlreadyPaid).toBe(150000);
+    expect(reconcile(toTaxCalculationInput(imported), { form26as }).filter(
+      (issue) => issue.field === 'salary',
+    )).toEqual([]);
+    expect(reconcile(toTaxCalculationInput(imported), {
+      form26as: { ...form26as, salaryIncome: 1900000 },
+    })).toContainEqual(expect.objectContaining({
+      field: 'salary', source: 'Form 26AS', entered: 1800000, reported: 1900000,
+    }));
+    expect(applyForm26ASSummary(initialFormState, form26as).salary.specialAllowance).toBe(1800000);
+  });
+
+  it('preserves salary when any salary component or ESOP perquisite is already entered', () => {
+    const form26as: Form26ASSummary = {
+      salaryIncome: 1800000,
+      interestIncome: 0,
+      dividendIncome: 0,
+      otherIncome: 0,
+      advanceAndSelfAssessmentTax: 0,
+      totalTaxPaid: 0,
+      vdaSaleConsideration: 0,
+      vdaTaxDeducted: 0,
+      sections: [],
+    };
+    for (const field of ['basic', 'hraReceived', 'lta', 'specialAllowance', 'perquisites', 'profitsInLieu'] as const) {
+      const existing = { ...initialFormState, salary: { ...initialFormState.salary, [field]: 50000 } };
+      expect(applyForm26ASSummary(existing, form26as).salary).toEqual(existing.salary);
+    }
+    const existing = {
+      ...initialFormState,
+      esopRsu: { ...initialFormState.esopRsu, perquisiteValue: 50000 },
+    };
+    expect(applyForm26ASSummary(existing, form26as).salary).toEqual(existing.salary);
+  });
+
   it('fills Form 16 and AIS only into empty salary fields and never subtracts ESOP overlap', () => {
     const form16: Form16Summary = {
       financialYear: 'FY2025-26',

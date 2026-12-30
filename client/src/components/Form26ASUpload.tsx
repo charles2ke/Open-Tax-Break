@@ -159,7 +159,7 @@ export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
             {summary.sections.length === 1 ? '' : 's'} from your statement:
           </p>
           <ul className="list-inside list-disc space-y-1">
-            <li>Salary (Sec 192) → Special allowance: {formatCurrency(summary.salaryIncome)}</li>
+            <li>Salary reported (Sec 192): {formatCurrency(summary.salaryIncome)}</li>
             <li>
               Interest → Fixed deposit / other interest: {formatCurrency(summary.interestIncome)}
             </li>
@@ -168,9 +168,10 @@ export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
             <li>TDS and challans → Tax already paid: {formatCurrency(summary.totalTaxPaid)}</li>
           </ul>
           <p className="text-slate-500">
-            Form 26AS does not show your salary breakup, so the whole salary is added as special
-            allowance. Move your basic pay and HRA into their own fields if you want to claim the
-            HRA exemption, and add your 80C/80D deductions yourself.
+            Form 26AS does not show your salary breakup. If salary is empty, the whole salary is
+            added as special allowance; otherwise your existing salary is preserved. Move your
+            basic pay and HRA into their own fields if you want to claim the HRA exemption, and add
+            your 80C/80D deductions yourself.
           </p>
         </div>
       )}
