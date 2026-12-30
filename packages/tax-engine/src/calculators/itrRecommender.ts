@@ -33,7 +33,11 @@ export function buildItrRecommenderInput(
   ].some((amount) => Boolean(amount));
   const gains = input.capitalGains;
   const esop = input.esopRsu;
-  const hasVda = (input.vda?.gains ?? 0) > 0 || (input.vda?.losses ?? 0) > 0;
+  const hasVda =
+    (input.vda?.gains ?? 0) > 0 ||
+    (input.vda?.losses ?? 0) > 0 ||
+    (input.vda?.saleConsideration ?? 0) > 0 ||
+    (input.vda?.tdsDeducted ?? 0) > 0;
   const vdaGains = breakdown.vda?.tax ? breakdown.vda.taxableGains : 0;
 
   return {

@@ -5,8 +5,11 @@ import {
   applyForm26ASSummary,
   setManualCapitalLoss,
 } from '../../../client/src/imports';
+import { changeUsState } from '../../../client/src/usForm';
 import { initialFormState, toTaxCalculationInput } from '../../../client/src/formTypes';
-import type { CapitalGainsStatementSummary, Form26ASSummary } from '../src';
+import { applyForm16 } from '../../../client/src/components/Form16Upload';
+import { applyAis } from '../../../client/src/components/AisUpload';
+import type { AisSummary, CapitalGainsStatementSummary, Form16Summary, Form26ASSummary } from '../src';
 import type { FormState } from '../../../client/src/formTypes';
 
 function statement(
@@ -94,6 +97,40 @@ describe('client statement imports', () => {
     });
   });
 
+  describe('US form state changes', () => {
+    it('clears the previous locality and custom local tax rate while preserving other inputs', () => {
+      const form = {
+        state: 'NY' as const,
+        locality: 'NY-NYC' as const,
+        localTaxRate: 1.5,
+        annualIncome: 85000,
+      };
+
+      expect(changeUsState(form, 'PA')).toEqual({
+        state: 'PA',
+        locality: '',
+        localTaxRate: 0,
+        annualIncome: 85000,
+      });
+    });
+
+    it('clears a custom local tax rate when the state is changed to None', () => {
+      const form = {
+        state: 'NY' as const,
+        locality: '' as const,
+        localTaxRate: 1.5,
+        annualIncome: 85000,
+      };
+
+      expect(changeUsState(form, '')).toEqual({
+        state: '',
+        locality: '',
+        localTaxRate: 0,
+        annualIncome: 85000,
+      });
+    });
+  });
+
   it('preserves entered VDA totals from Form 26AS and still reports reconciliation differences', () => {
     const form26as: Form26ASSummary = {
       salaryIncome: 0,
@@ -121,5 +158,56 @@ describe('client statement imports', () => {
 
     const emptyVda = applyForm26ASSummary(initialFormState, form26as);
     expect(emptyVda.vda).toMatchObject({ saleConsideration: 500, tdsDeducted: 500 });
+  });
+
+  it('fills Form 16 and AIS only into empty salary fields and never subtracts ESOP overlap', () => {
+    const form16: Form16Summary = {
+      financialYear: 'FY2025-26',
+      salary: 1750000,
+      perquisites: 50000,
+      profitsInLieu: 100000,
+      grossSalary: 1900000,
+      hraExemption: 120000,
+      deductions: {
+        section80C: 150000,
+        section80CCD1B: 50000,
+        section80D: 22000,
+        section80E: 0,
+        section80G: 5000,
+      },
+      taxDeducted: 160000,
+      warnings: [],
+    };
+    const ais: AisSummary = {
+      records: [],
+      totals: {
+        salary: 1900000,
+        savingsInterest: 0,
+        otherInterest: 0,
+        dividend: 0,
+        rent: 0,
+        businessReceipts: 0,
+        securitiesSale: 0,
+        vda: 0,
+        other: 0,
+      },
+      taxDeducted: 160000,
+      vdaTaxDeducted: 0,
+      warnings: [],
+    };
+
+    const filledForm16 = applyForm16(initialFormState, form16);
+    expect(filledForm16.salary).toMatchObject({
+      specialAllowance: 1750000,
+      perquisites: 50000,
+      profitsInLieu: 100000,
+    });
+
+    const withEsop = {
+      ...initialFormState,
+      esopRsu: { ...initialFormState.esopRsu, perquisiteValue: 50000 },
+    };
+    expect(applyForm16(withEsop, form16).salary).toEqual(withEsop.salary);
+    expect(applyAis(withEsop, ais).salary).toEqual(withEsop.salary);
   });
 });

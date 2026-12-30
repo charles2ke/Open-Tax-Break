@@ -88,6 +88,33 @@ describe('Crypto / VDA (Section 115BBH)', () => {
     expect(result.vda?.tax).toBe(0);
     expect(result.grossTotalIncome).toBe(300000);
   });
+
+  it('lets current-year business losses offset ordinary VDA gains only before FY 2022-23', () => {
+    const earlier = calc({
+      assessmentYear: 'FY2021-22',
+      vda: { gains: 1000000 },
+      businessIncome: { fnoProfitOrLoss: -1000000 },
+    }, 'old');
+    expect(earlier.grossTotalIncome).toBe(0);
+    expect(earlier.taxableIncome).toBe(0);
+    expect(earlier.losses?.carryForward).toEqual([]);
+    expect(earlier.losses?.currentYear).toContainEqual({
+      incurredIn: 'FY2021-22',
+      kind: 'business',
+      against: 'ordinaryVda',
+      amount: 1000000,
+    });
+
+    const later = calc({
+      assessmentYear: 'FY2025-26',
+      vda: { gains: 1000000 },
+      businessIncome: { fnoProfitOrLoss: -1000000 },
+    }, 'old');
+    expect(later.grossTotalIncome).toBe(0);
+    expect(later.losses?.carryForward).toEqual([
+      { incurredIn: 'FY2025-26', kind: 'business', amount: 1000000 },
+    ]);
+  });
 });
 
 describe('F&O, intraday and business income', () => {

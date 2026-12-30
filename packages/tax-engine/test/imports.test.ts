@@ -188,6 +188,21 @@ describe('reconcile', () => {
     form16: parseForm16Text(fixture('form16-sample.txt')),
   };
 
+  it('includes Section 17(2) and 17(3) once and does not double-count ESOP perquisites', () => {
+    const input: TaxCalculationInput = {
+      ...matching,
+      salary: {
+        ...matching.salary!,
+        specialAllowance: 1650000,
+        perquisites: 50000,
+        profitsInLieu: 50000,
+      },
+      esopRsu: { perquisiteValue: 50000 },
+    };
+    const mismatches = reconcile(input, sources);
+    expect(mismatches.some((entry) => entry.field === 'salary')).toBe(false);
+  });
+
   it('reports the possible duplicate AIS interest rather than silently discarding it', () => {
     const mismatches = reconcile(matching, sources);
     expect(mismatches.filter((entry) => entry.severity === 'warning')).toEqual([

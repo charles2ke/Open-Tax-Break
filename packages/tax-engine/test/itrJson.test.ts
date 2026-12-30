@@ -142,6 +142,20 @@ describe('generateItrJson', () => {
     }
   });
 
+  it.each([
+    { saleConsideration: 500000 },
+    { tdsDeducted: 5000 },
+  ])('rejects ITR-1 exports for break-even VDA activity: %o', (vda) => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      vda,
+    };
+    const result = compareRegimes(input);
+    expect(() => build({ input, result })).toThrow(
+      'ITR-1 cannot report the business, crypto, capital-gains',
+    );
+  });
+
   it('preserves ITR-4 business and house-property income heads before loss set-off', () => {
     const input: TaxCalculationInput = {
       ...INPUT,
@@ -255,6 +269,33 @@ describe('generateItrJson', () => {
         result[result.recommendedRegime].taxableSalaryIncome -
           result[result.recommendedRegime].deductionsBreakdown.standardDeduction,
       ),
+    });
+  });
+
+  it('exports other perquisites and profits in lieu separately without double counting ESOP', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: {
+        basic: 600000,
+        hraReceived: 0,
+        rentPaid: 0,
+        cityType: 'metro',
+        lta: 0,
+        specialAllowance: 300000,
+        perquisites: 50000,
+        profitsInLieu: 100000,
+      },
+      esopRsu: { perquisiteValue: 50000 },
+    };
+    const result = compareRegimes(input);
+    const json = build({ input, result });
+    const income = section(json, 'ITR.ITR1.ITR1_IncomeDeductions');
+
+    expect(income).toMatchObject({
+      GrossSalary: 1100000,
+      Salary: 900000,
+      PerquisitesValue: 100000,
+      ProfitsInLieuOfSalary: 100000,
     });
   });
 

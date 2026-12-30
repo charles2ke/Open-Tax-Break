@@ -10,15 +10,28 @@ interface Props {
   onImport: (summary: AisSummary) => void;
 }
 
-function applyAis(form: FormState, summary: AisSummary): FormState {
+export function applyAis(form: FormState, summary: AisSummary): FormState {
   const { totals } = summary;
-  const { basic, hraReceived, lta, specialAllowance } = form.salary;
-  const salaryIsEmpty = basic + hraReceived + lta + specialAllowance === 0;
+  const { basic, hraReceived, lta, specialAllowance, perquisites, profitsInLieu } = form.salary;
+  const salaryIsEmpty =
+    basic +
+      hraReceived +
+      lta +
+      specialAllowance +
+      perquisites +
+      profitsInLieu +
+      form.esopRsu.perquisiteValue ===
+    0;
   const { savingsInterest, otherInterest, dividendIncome } = form.otherIncome;
   const interestIsEmpty = savingsInterest + otherInterest === 0;
   return {
     ...form,
-    salary: salaryIsEmpty ? { ...form.salary, specialAllowance: totals.salary } : form.salary,
+    salary: salaryIsEmpty
+      ? {
+          ...form.salary,
+          specialAllowance: totals.salary,
+        }
+      : form.salary,
     otherIncome: {
       ...form.otherIncome,
       savingsInterest: interestIsEmpty ? totals.savingsInterest : savingsInterest,

@@ -25,6 +25,8 @@ export interface FormState {
     cityType: CityType;
     lta: number;
     specialAllowance: number;
+    perquisites: number;
+    profitsInLieu: number;
   };
   houseProperty: {
     type: HousePropertyType;
@@ -104,6 +106,8 @@ export const initialFormState: FormState = {
     cityType: 'metro',
     lta: 0,
     specialAllowance: 0,
+    perquisites: 0,
+    profitsInLieu: 0,
   },
   houseProperty: {
     type: 'self-occupied',

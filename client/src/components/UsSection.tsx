@@ -8,6 +8,7 @@ import type {
 import { listUsLocalities, listUsStates, US_STATE_TAX_CONFIGS } from '@tax-break/tax-engine';
 import { CapitalGainsStatementUpload } from './CapitalGainsStatementUpload';
 import { NumberField } from './NumberField';
+import { changeUsState } from '../usForm';
 
 const US_STATES = listUsStates();
 
@@ -144,9 +145,10 @@ export function UsSection({ form, onChange, step }: Props) {
               <select
                 className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
                 value={form.state}
-                onChange={(e) =>
-                  update({ state: e.target.value as UsState | '', locality: '' })
-                }
+                onChange={(e) => {
+                  const state = e.target.value as UsState | '';
+                  onChange((current) => changeUsState(current, state));
+                }}
               >
                 <option value="">None (federal taxes only)</option>
                 {US_STATES.map((state) => (

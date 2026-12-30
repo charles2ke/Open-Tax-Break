@@ -263,6 +263,8 @@ export function validateTaxCalculationInput(body: unknown): TaxCalculationInput 
     assertNonNegativeNumber(salary.lta, 'salary.lta');
     assertNonNegativeNumber(salary.specialAllowance, 'salary.specialAllowance');
     assertNonNegativeNumber(salary.otherTaxableAllowances, 'salary.otherTaxableAllowances');
+    assertNonNegativeNumber(salary.perquisites, 'salary.perquisites');
+    assertNonNegativeNumber(salary.profitsInLieu, 'salary.profitsInLieu');
     if (salary.cityType !== undefined && !VALID_CITY_TYPES.includes(salary.cityType as string)) {
       throw new ValidationError(`salary.cityType must be one of: ${VALID_CITY_TYPES.join(', ')}`);
     }

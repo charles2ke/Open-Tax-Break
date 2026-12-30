@@ -131,6 +131,33 @@ describe('validateCountryTaxComparisonInput', () => {
 describe('validateTaxCalculationInput investor and residency fields', () => {
   const base = { assessmentYear: 'FY2025-26', ageCategory: 'below60' };
 
+  it('validates salary perquisite and profits-in-lieu fields', () => {
+    const input = {
+      ...base,
+      salary: {
+        basic: 100,
+        hraReceived: 20,
+        rentPaid: 10,
+        cityType: 'metro',
+        lta: 5,
+        specialAllowance: 15,
+        perquisites: 50,
+        profitsInLieu: 25,
+      },
+    };
+    expect(validateTaxCalculationInput(input)).toEqual(input);
+  });
+
+  it.each([
+    { salary: { perquisites: -1 } },
+    { salary: { profitsInLieu: -1 } },
+    { salary: { perquisites: '50000' } },
+    { salary: { profitsInLieu: '10000' } },
+    { salary: { perquisites: Number.NaN } },
+  ])('rejects malformed salary perquisites/profits in lieu %j', (fields) => {
+    expect(() => validateTaxCalculationInput({ ...base, ...fields })).toThrow(ValidationError);
+  });
+
   it('accepts signed trading results and foreign entries', () => {
     const input = {
       ...base,

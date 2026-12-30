@@ -120,8 +120,17 @@ function salaryTotals(input: TaxCalculationInput) {
     (salary?.lta ?? 0) +
     (salary?.specialAllowance ?? 0) +
     (salary?.otherTaxableAllowances ?? 0);
-  const perquisites = Math.max(0, input.esopRsu?.perquisiteValue ?? 0);
-  return { gross: basic + allowances + perquisites, basic, allowances, perquisites };
+  const perquisites =
+    Math.max(0, salary?.perquisites ?? 0) +
+    Math.max(0, input.esopRsu?.perquisiteValue ?? 0);
+  const profitsInLieu = Math.max(0, salary?.profitsInLieu ?? 0);
+  return {
+    gross: basic + allowances + perquisites + profitsInLieu,
+    basic,
+    allowances,
+    perquisites,
+    profitsInLieu,
+  };
 }
 
 function otherSourcesTotal(input: TaxCalculationInput): number {
@@ -331,7 +340,9 @@ function assertFormCoversIncome(
     facts.hasLossesToCarryForward ||
     facts.isResidentIndividual === false ||
     (input.vda?.gains ?? 0) > 0 ||
-    (input.vda?.losses ?? 0) > 0
+    (input.vda?.losses ?? 0) > 0 ||
+    (input.vda?.saleConsideration ?? 0) > 0 ||
+    (input.vda?.tdsDeducted ?? 0) > 0
   ) {
     throw new ItrJsonError(
       `${form} cannot report the business, crypto, capital-gains, foreign, employer-share sale ` +
@@ -398,6 +409,7 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
       GrossSalary: round(salary.gross),
       Salary: round(salary.basic + salary.allowances),
       PerquisitesValue: salary.perquisites,
+      ProfitsInLieuOfSalary: salary.profitsInLieu,
       AllwncExemptUs10: round(breakdown.hraExemption),
       DeductionUnderSection16ia: round(breakdown.deductionsBreakdown.standardDeduction),
       IncomeFromSal: Math.max(

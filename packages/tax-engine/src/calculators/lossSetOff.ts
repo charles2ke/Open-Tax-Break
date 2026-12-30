@@ -116,6 +116,7 @@ export function applyLossSetOff(input: LossSetOffInput): {
     'speculative',
     'otherSources',
     'houseProperty',
+    'ordinaryVda',
     ...SHORT_TERM_TARGETS,
   ]);
   const remainingHouseLoss =

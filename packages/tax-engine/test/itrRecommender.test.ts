@@ -185,6 +185,22 @@ describe('recommendItrForm', () => {
     expect(result.recommendedForm).toBe('ITR-2');
   });
 
+  it('treats break-even VDA consideration and 194S TDS as VDA activity', () => {
+    for (const vda of [
+      { saleConsideration: 500000 },
+      { tdsDeducted: 5000 },
+    ]) {
+      const input: TaxCalculationInput = {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        vda,
+      };
+      const facts = buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new'));
+      expect(facts.hasCapitalGains).toBe(true);
+      expect(recommendItrForm(facts).recommendedForm).toBe('ITR-2');
+    }
+  });
+
   it('recommends ITR-2 for multiple house properties', () => {
     const result = recommendItrForm({ hasSalaryIncome: true, hasMultipleHouseProperties: true });
     expect(result.recommendedForm).toBe('ITR-2');

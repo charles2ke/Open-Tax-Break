@@ -25,6 +25,10 @@ export interface SalaryIncomeInput {
   specialAllowance: number;
   /** Any other taxable components of salary not covered above. */
   otherTaxableAllowances?: number;
+  /** Value of perquisites under Section 17(2), excluding any ESOP/RSU value already entered separately. */
+  perquisites?: number;
+  /** Amounts under Section 17(3), such as termination or non-compete payments. */
+  profitsInLieu?: number;
 }
 
 export interface HousePropertyInput {

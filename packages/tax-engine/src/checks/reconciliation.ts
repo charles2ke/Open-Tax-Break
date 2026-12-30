@@ -83,6 +83,8 @@ export function reconcile(
     salary?.lta,
     salary?.specialAllowance,
     salary?.otherTaxableAllowances,
+    salary?.perquisites,
+    salary?.profitsInLieu,
     input.esopRsu?.perquisiteValue,
   );
   compareIncome('salary', 'Salary', 'Form 26AS', grossSalary, form26as?.salaryIncome);

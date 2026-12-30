@@ -15,9 +15,17 @@ function supportedYear(summary: Form16Summary): AssessmentYear | undefined {
   return listAssessmentYears().find((year) => year === summary.financialYear);
 }
 
-function applyForm16(form: FormState, summary: Form16Summary): FormState {
-  const { basic, hraReceived, lta, specialAllowance } = form.salary;
-  const salaryIsEmpty = basic + hraReceived + lta + specialAllowance === 0;
+export function applyForm16(form: FormState, summary: Form16Summary): FormState {
+  const { basic, hraReceived, lta, specialAllowance, perquisites, profitsInLieu } = form.salary;
+  const salaryIsEmpty =
+    basic +
+      hraReceived +
+      lta +
+      specialAllowance +
+      perquisites +
+      profitsInLieu +
+      form.esopRsu.perquisiteValue ===
+    0;
   const { deductions } = form;
   return {
     ...form,
@@ -25,7 +33,13 @@ function applyForm16(form: FormState, summary: Form16Summary): FormState {
     // The exempt HRA stays in: the calculator works it out from the rent, and only for the old
     // regime.
     salary: salaryIsEmpty
-      ? { ...form.salary, specialAllowance: summary.grossSalary }
+      ? {
+          ...form.salary,
+          // 17(1) is the ordinary salary component. Keep 17(2) and 17(3) separate.
+          specialAllowance: summary.salary,
+          perquisites: summary.perquisites,
+          profitsInLieu: summary.profitsInLieu,
+        }
       : form.salary,
     deductions: {
       section80C: deductions.section80C || summary.deductions.section80C,
@@ -102,7 +116,9 @@ export function Form16Upload({ onChange, onImport }: Props) {
       {summary && (
         <ImportSummary
           lines={[
-            { label: 'Gross salary → Special allowance', amount: summary.grossSalary },
+            { label: 'Salary under Section 17(1)', amount: summary.salary },
+            { label: 'Perquisites under Section 17(2)', amount: summary.perquisites },
+            { label: 'Profits in lieu under Section 17(3)', amount: summary.profitsInLieu },
             { label: 'HRA exemption (not filled in)', amount: summary.hraExemption },
             { label: 'Section 80C', amount: summary.deductions.section80C },
             { label: 'Section 80CCD(1B)', amount: summary.deductions.section80CCD1B },

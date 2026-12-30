@@ -82,7 +82,21 @@ export function SalarySection({ form, onChange }: Props) {
           example="₹3,00,000"
           value={salary.specialAllowance}
           onChange={(v) => update({ specialAllowance: v })}
-          helpText="All other taxable salary components: special allowance, bonus, perquisites, etc."
+          helpText="Special allowance and other taxable salary components not covered in a separate field."
+        />
+        <NumberField
+          label="Other perquisites — Section 17(2)"
+          example="₹50,000"
+          value={salary.perquisites}
+          onChange={(v) => update({ perquisites: v })}
+          helpText="Taxable perquisites other than ESOP/RSU value entered separately in ESOP / RSU."
+        />
+        <NumberField
+          label="Profits in lieu of salary — Section 17(3)"
+          example="₹1,00,000"
+          value={salary.profitsInLieu}
+          onChange={(v) => update({ profitsInLieu: v })}
+          helpText="Termination, non-compete or other payments taxed under Section 17(3)."
         />
       </div>
     </section>

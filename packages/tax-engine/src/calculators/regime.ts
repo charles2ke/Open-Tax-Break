@@ -35,8 +35,17 @@ function calculateIncomeHeads(
   let salaryIncome = 0;
   let hraExemption = 0;
   if (input.salary) {
-    const { basic, hraReceived, rentPaid, cityType, lta, specialAllowance, otherTaxableAllowances } =
-      input.salary;
+    const {
+      basic,
+      hraReceived,
+      rentPaid,
+      cityType,
+      lta,
+      specialAllowance,
+      otherTaxableAllowances,
+      perquisites,
+      profitsInLieu,
+    } = input.salary;
     // HRA exemption under Section 10(13A) is only available under the Old Regime; the entire
     // HRA received is taxable under the New Regime.
     const hraCalc = calculateHraExemption(basic, hraReceived, rentPaid, cityType);
@@ -47,7 +56,9 @@ function calculateIncomeHeads(
       taxableHra +
       Math.max(0, lta) +
       Math.max(0, specialAllowance) +
-      Math.max(0, otherTaxableAllowances ?? 0);
+      Math.max(0, otherTaxableAllowances ?? 0) +
+      Math.max(0, perquisites ?? 0) +
+      Math.max(0, profitsInLieu ?? 0);
   }
 
   // Interest deduction on a self-occupied house property (Section 24(b)) is disallowed under
