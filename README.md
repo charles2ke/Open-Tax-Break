@@ -1,5 +1,7 @@
 # Tax Break
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-charles2ke-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/charles2ke)
+
 **Tax Break** is an online individual income tax estimation portal. It supports detailed Indian
 Old vs New Regime calculations for financial years FY 2021-22 to FY 2026-27, plus
 resident individual income-tax
