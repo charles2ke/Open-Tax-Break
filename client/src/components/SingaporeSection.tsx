@@ -269,6 +269,7 @@ export function SingaporeSection({ form, onChange, step }: Props) {
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberField
               label="Qualifying children"
+              step={1}
               example="2"
               value={form.qualifyingChildren}
               onChange={(v) => update({ qualifyingChildren: v })}
@@ -276,6 +277,7 @@ export function SingaporeSection({ form, onChange, step }: Props) {
             />
             <NumberField
               label="Dependant parents"
+              step={1}
               example="1"
               value={form.dependantParents}
               onChange={(v) => update({ dependantParents: v })}

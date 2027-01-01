@@ -1,15 +1,28 @@
 import { useState } from 'react';
-import type { RegimeComparisonResult, TaxCalculationInput } from '@tax-break/tax-engine';
+import type {
+  AssessmentYearConfig,
+  PreFilingIssue,
+  RegimeComparisonResult,
+  TaxCalculationInput,
+} from '@tax-break/tax-engine';
 import { useAuth } from '../AuthContext';
 import { ApiError, exportExcelUrl, exportPdfUrl, saveTaxReturn } from '../api';
 
 interface Props {
   input: TaxCalculationInput;
   result: RegimeComparisonResult;
+  reconciliationIssues?: PreFilingIssue[];
+  effectiveConfig?: AssessmentYearConfig;
   onRequireLogin: () => void;
 }
 
-export function SaveExportActions({ input, result, onRequireLogin }: Props) {
+export function SaveExportActions({
+  input,
+  result,
+  reconciliationIssues,
+  effectiveConfig,
+  onRequireLogin,
+}: Props) {
   const { user } = useAuth();
   const [savedId, setSavedId] = useState<number | undefined>();
   const [isSaving, setIsSaving] = useState(false);
@@ -23,7 +36,14 @@ export function SaveExportActions({ input, result, onRequireLogin }: Props) {
     setIsSaving(true);
     setError(undefined);
     try {
-      const saved = await saveTaxReturn(input.assessmentYear, undefined, input, result);
+      const saved = await saveTaxReturn(
+        input.assessmentYear,
+        undefined,
+        input,
+        result,
+        reconciliationIssues,
+        effectiveConfig,
+      );
       setSavedId(saved.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to save calculation');

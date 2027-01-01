@@ -82,6 +82,29 @@ describe('parseForm26AS', () => {
     expect(summary.totalTaxPaid).toBe(1200);
   });
 
+  it('excludes virtual digital asset consideration under 194S from other income', () => {
+    const summary = parseForm26AS(
+      '1^194S^12-Feb-2025^F^15-Mar-2025^500000.00^5000.00^5000.00',
+    );
+
+    expect(summary.otherIncome).toBe(0);
+    expect(summary.vdaSaleConsideration).toBe(500000);
+    expect(summary.vdaTaxDeducted).toBe(5000);
+    expect(summary.sections).toEqual([
+      { section: '194S', amountPaid: 500000, taxDeducted: 5000 },
+    ]);
+    expect(summary.totalTaxPaid).toBe(5000);
+  });
+
+  it('leaves 194S VDA totals at zero when 194S is absent', () => {
+    const summary = parseForm26AS(
+      '1^192^30-Jun-2025^1800000.00^160000.00^160000.00',
+    );
+
+    expect(summary.vdaSaleConsideration).toBe(0);
+    expect(summary.vdaTaxDeducted).toBe(0);
+  });
+
   it('returns zeroes for content with no recognisable rows', () => {
     const summary = parseForm26AS('This file contains no tax data at all.');
 

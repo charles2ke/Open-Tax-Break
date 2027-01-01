@@ -125,6 +125,391 @@ describe('generateItrJson', () => {
     expect(section(json, 'ITR.ITR4.Form_ITR4').Description).toBe('Sugam');
   });
 
+  it.each([
+    { taxpayerType: 'huf' as const },
+    { otherIncomeSources: { isHuf: true } },
+  ])('rejects HUF exports without Karta verification details: %o', (huf) => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      ...huf,
+      businessIncome: { presumptive: { scheme: '44AD', digitalReceipts: 10000000 } },
+    };
+    const result = compareRegimes(input);
+    for (const form of ['ITR-1', 'ITR-4'] as const) {
+      expect(() => build({ form, input, result })).toThrow(
+        'HUF ITR export is not supported because separate Karta verification details are required.',
+      );
+    }
+  });
+
+  it.each([
+    { saleConsideration: 500000 },
+    { tdsDeducted: 5000 },
+  ])('rejects ITR-1 exports for break-even VDA activity: %o', (vda) => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      vda,
+    };
+    const result = compareRegimes(input);
+    expect(() => build({ input, result })).toThrow(
+      'ITR-1 cannot report the business, crypto, capital-gains',
+    );
+  });
+
+  it('omits a New Regime let-out loss from the exported house-property head', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      houseProperty: { type: 'let-out', annualRentReceived: 0, homeLoanInterest: 200000 },
+    };
+    const result = compareRegimes(input);
+    const savedResult = {
+      ...result,
+      new: { ...result.new, housePropertyIncomeBeforeSetOff: -200000 },
+    };
+
+    expect(result.new.housePropertyIncomeBeforeSetOff).toBe(0);
+    expect(result.old.housePropertyIncomeBeforeSetOff).toBe(-200000);
+    for (const exported of [result, savedResult]) {
+      const json = build({ input, result: exported, regime: 'new' });
+      const income = section(json, 'ITR.ITR1.ITR1_IncomeDeductions');
+      expect(income.TotalIncomeOfHP).toBe(0);
+      expect(income.GrossTotIncome).toBe(Math.round(result.new.grossTotalIncome));
+    }
+  });
+
+  it('preserves ITR-4 business and house-property income heads before loss set-off', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      houseProperty: {
+        type: 'let-out',
+        annualRentReceived: 0,
+        homeLoanInterest: 200000,
+      },
+      businessIncome: {
+        presumptive: {
+          scheme: '44AD',
+          digitalReceipts: 10000000,
+        },
+      },
+    };
+    const result = compareRegimes(input);
+    const json = build({
+      form: 'ITR-4',
+      input,
+      result,
+      regime: 'old',
+    });
+    const income = section(json, 'ITR.ITR4.ITR4_IncomeDeductions');
+
+    expect(income.IncomeFromBusinessProf).toBe(600000);
+    expect(income.TotalIncomeOfHP).toBe(-200000);
+    expect(income.GrossTotIncome).toBe(Math.round(result.old.grossTotalIncome));
+  });
+
+  it('rejects legacy ITR-4 exports with a presumptive head missing pre-setoff data', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      businessIncome: {
+        presumptive: {
+          scheme: '44AD',
+          digitalReceipts: 10000000,
+        },
+      },
+    };
+    const result = compareRegimes(input);
+    const legacyResult = {
+      ...result,
+      old: { ...result.old, business: undefined },
+      new: { ...result.new, business: undefined },
+    };
+
+    expect(() =>
+      build({ form: 'ITR-4', input, result: legacyResult, regime: 'old' }),
+    ).toThrow(/Recalculate the return in the current version/);
+  });
+
+  it('rejects legacy ITR-4 exports with a house-property head missing pre-setoff data', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      houseProperty: {
+        type: 'let-out',
+        annualRentReceived: 0,
+        homeLoanInterest: 200000,
+      },
+    };
+    const result = compareRegimes(input);
+    const legacyResult = {
+      ...result,
+      old: { ...result.old, housePropertyIncomeBeforeSetOff: undefined },
+      new: { ...result.new, housePropertyIncomeBeforeSetOff: undefined },
+    };
+
+    expect(() =>
+      build({ form: 'ITR-4', input, result: legacyResult, regime: 'old' }),
+    ).toThrow(/Recalculate the return in the current version/);
+  });
+
+  it('uses zero legacy income-head fallback only when no house or business input exists', () => {
+    const result = compareRegimes(INPUT);
+    const legacyResult = {
+      ...result,
+      old: {
+        ...result.old,
+        business: undefined,
+        housePropertyIncomeBeforeSetOff: undefined,
+      },
+      new: {
+        ...result.new,
+        business: undefined,
+        housePropertyIncomeBeforeSetOff: undefined,
+      },
+    };
+    const json = build({ form: 'ITR-4', result: legacyResult, regime: 'old' });
+    const income = section(json, 'ITR.ITR4.ITR4_IncomeDeductions');
+
+    expect(income.IncomeFromBusinessProf).toBe(0);
+    expect(income.TotalIncomeOfHP).toBe(0);
+    expect(income.GrossTotIncome).toBe(Math.round(result.old.grossTotalIncome));
+  });
+
+  it.each([undefined, 'indianListed'] as const)('exports RSU vesting perquisites as salary with source %s, including when there is no other salary', (gainSource) => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: undefined,
+      esopRsu: { gainSource, perquisiteValue: 500000 },
+    };
+    const result = compareRegimes(input);
+    const json = build({ input, result });
+    const income = section(json, 'ITR.ITR1.ITR1_IncomeDeductions');
+
+    expect(income).toMatchObject({
+      GrossSalary: 500000,
+      Salary: 0,
+      PerquisitesValue: 500000,
+      IncomeFromSal: Math.round(
+        result[result.recommendedRegime].taxableSalaryIncome -
+          result[result.recommendedRegime].deductionsBreakdown.standardDeduction,
+      ),
+    });
+  });
+
+  it('allows Indian listed-share vesting perquisites in otherwise eligible ITR-4 exports', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      businessIncome: {
+        presumptive: { scheme: '44AD', digitalReceipts: 1000000 },
+      },
+      esopRsu: { gainSource: 'indianListed', perquisiteValue: 500000 },
+    };
+    const result = compareRegimes(input);
+    const json = build({
+      form: 'ITR-4',
+      input,
+      result,
+      taxesPaidBreakdown: { tds: input.taxAlreadyPaid ?? 0 },
+    });
+
+    expect(section(json, 'ITR.ITR4.ITR4_IncomeDeductions')).toMatchObject({
+      PerquisitesValue: 500000,
+    });
+  });
+
+  it('exports other perquisites and profits in lieu separately without double counting ESOP', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: {
+        basic: 600000,
+        hraReceived: 0,
+        rentPaid: 0,
+        cityType: 'metro',
+        lta: 0,
+        specialAllowance: 300000,
+        perquisites: 50000,
+        profitsInLieu: 100000,
+      },
+      esopRsu: { perquisiteValue: 50000 },
+    };
+    const result = compareRegimes(input);
+    const json = build({ input, result });
+    const income = section(json, 'ITR.ITR1.ITR1_IncomeDeductions');
+
+    expect(income).toMatchObject({
+      GrossSalary: 1100000,
+      Salary: 900000,
+      PerquisitesValue: 100000,
+      ProfitsInLieuOfSalary: 100000,
+    });
+  });
+
+  it.each(['ITR-1', 'ITR-4'] as const)(
+    'rounds salary components before summing gross salary for %s',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        salary: {
+          ...INPUT.salary!,
+          basic: 900000.4,
+          perquisites: 50000.3,
+          profitsInLieu: 100000.6,
+        },
+        esopRsu: { gainSource: 'indianListed', perquisiteValue: 50000.3 },
+      };
+      const json = build({ form, input, result: compareRegimes(input) });
+      const key = form === 'ITR-1' ? 'ITR1' : 'ITR4';
+      expect(section(json, `ITR.${key}.${key}_IncomeDeductions`)).toMatchObject({
+        Salary: 1500000,
+        PerquisitesValue: 100001,
+        ProfitsInLieuOfSalary: 100001,
+        GrossSalary: 1700002,
+      });
+    },
+  );
+
+  it.each(['ITR-1', 'ITR-4'] as const)(
+    'rejects ESOP/RSU sale gains for %s rather than omitting them',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        taxAlreadyPaid: 0,
+        esopRsu: { longTermGain: 250000 },
+      };
+      const result = compareRegimes(input);
+
+      expect(() => build({ form, input, result, taxesPaidBreakdown: undefined })).toThrow(
+        ItrJsonError,
+      );
+    },
+  );
+
+  it.each(['ITR-1', 'ITR-4'] as const)(
+    'rejects %s exports when unlisted equity holdings are declared',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        otherIncomeSources: { hasUnlistedEquityShares: true },
+      };
+      expect(() => build({ form, input, result: compareRegimes(input) })).toThrow(ItrJsonError);
+    },
+  );
+
+  it.each(['ITR-1', 'ITR-4'] as const)(
+    'rejects %s exports for company directors',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        otherIncomeSources: { isCompanyDirector: true },
+      };
+      expect(() => build({ form, input, result: compareRegimes(input) })).toThrow(ItrJsonError);
+    },
+  );
+
+  it('rejects an ITR-1 export for computed salary-only income above ₹50,00,000', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: {
+        basic: 5075001,
+        hraReceived: 0,
+        rentPaid: 0,
+        cityType: 'metro',
+        lta: 0,
+        specialAllowance: 0,
+      },
+      otherIncome: undefined,
+      deductions: { section80C: 25000 },
+      otherIncomeSources: undefined,
+    };
+    const result = compareRegimes(input);
+
+    expect(result[result.recommendedRegime].taxableIncome).toBeGreaterThan(5000000);
+    expect(() => build({ form: 'ITR-1', input, result })).toThrow(ItrJsonError);
+  });
+
+  it('accepts exact ₹50,00,000 salary-only income for ITR-1', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: {
+        basic: 5075000,
+        hraReceived: 0,
+        rentPaid: 0,
+        cityType: 'metro',
+        lta: 0,
+        specialAllowance: 0,
+      },
+      otherIncome: undefined,
+      deductions: { section80C: 25000 },
+      otherIncomeSources: undefined,
+    };
+    const result = compareRegimes(input);
+
+    expect(result.new.taxableIncome).toBe(5000000);
+    expect(result.old.taxableIncome).toBe(5000000);
+    expect(() => build({ form: 'ITR-1', input, result })).not.toThrow();
+  });
+
+  it.each([
+    { salary: 5015000, label: 'exact ₹50,00,000' },
+    { salary: 5015001, label: 'above ₹50,00,000' },
+  ])('applies the ITR-4 income limit at $label', ({ salary }) => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: {
+        basic: salary,
+        hraReceived: 0,
+        rentPaid: 0,
+        cityType: 'metro',
+        lta: 0,
+        specialAllowance: 0,
+      },
+      otherIncome: undefined,
+      deductions: { section80C: 25000 },
+      businessIncome: {
+        presumptive: { scheme: '44AD', digitalReceipts: 1000000 },
+      },
+      otherIncomeSources: undefined,
+    };
+    const result = compareRegimes(input);
+
+    if (salary === 5015000) {
+      expect(result.new.taxableIncome).toBe(5000000);
+      expect(result.old.taxableIncome).toBe(5000000);
+      expect(() => build({ form: 'ITR-4', input, result })).not.toThrow();
+    } else {
+      expect(result.new.taxableIncome).toBe(5000001);
+      expect(result.old.taxableIncome).toBe(5000001);
+      expect(() => build({ form: 'ITR-4', input, result })).toThrow(ItrJsonError);
+    }
+  });
+
+  it.each([
+    ['ITR-1', 'foreign'],
+    ['ITR-4', 'foreign'],
+    ['ITR-1', 'indianUnlisted'],
+    ['ITR-4', 'indianUnlisted'],
+  ] as const)(
+    'rejects %s exports for %s employer-share vesting',
+    (form, gainSource) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        esopRsu: { gainSource, perquisiteValue: 500000 },
+      };
+      const result = compareRegimes(input);
+      expect(() => build({ form, input, result })).toThrow(ItrJsonError);
+    },
+  );
+
+  it.each(['ITR-1', 'ITR-4'] as const)(
+    'rejects %s exports when business losses are declared for carry-forward',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        otherIncomeSources: { hasBusinessLossesToCarryForward: true },
+      };
+      const result = compareRegimes(input);
+
+      expect(() => build({ form, input, result })).toThrow(ItrJsonError);
+    },
+  );
+
   it('rejects unsupported forms and invalid PANs', () => {
     expect(() => build({ form: 'ITR-2' })).toThrow(ItrJsonError);
     expect(() => build({ taxpayer: { ...TAXPAYER, pan: 'NOTAPAN' } })).toThrow(ItrJsonError);

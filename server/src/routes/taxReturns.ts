@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import type { ItrForm, RegimeComparisonResult, TaxCalculationInput } from '@tax-break/tax-engine';
-import { generateItrJson, ItrJsonError, recommendItrForm } from '@tax-break/tax-engine';
+import {
+  buildItrRecommenderInput,
+  generateItrJson,
+  ItrJsonError,
+  recommendItrForm,
+} from '@tax-break/tax-engine';
 import { requireAuth } from '../auth/middleware';
 import {
   createTaxReturn,
@@ -15,8 +20,14 @@ import {
   streamTaxReturnPdf,
 } from '../services/export';
 import { EFilingError, getEFilingProvider, getEFilingProviderByName } from '../services/efilingProvider';
-import { getMailProvider } from '../services/mailProvider';
-import { ValidationError, validateItrTaxpayerDetails, validateTaxesPaidBreakdown } from '../validation';
+import { isEmailConfigured } from '../services/accountEmails';
+import { getMailProvider, MailError } from '../services/mailProvider';
+import {
+  ValidationError,
+  validateItrTaxpayerDetails,
+  validateSavedReturnMetadata,
+  validateTaxesPaidBreakdown,
+} from '../validation';
 
 export const taxReturnsRouter = Router();
 
@@ -32,7 +43,8 @@ function loadOwnedTaxReturn(id: number, userId: number) {
 
 taxReturnsRouter.post('/', (req, res, next) => {
   try {
-    const { assessmentYear, label, input, result } = req.body ?? {};
+    const { assessmentYear, label, input, result, reconciliationIssues, effectiveConfig } =
+      req.body ?? {};
     if (typeof assessmentYear !== 'string' || !assessmentYear) {
       throw new ValidationError('assessmentYear is required');
     }
@@ -42,7 +54,16 @@ taxReturnsRouter.post('/', (req, res, next) => {
     if (typeof result !== 'object' || result === null) {
       throw new ValidationError('result is required');
     }
-    const record = createTaxReturn(req.user!.id, assessmentYear, label, input, result);
+    validateSavedReturnMetadata(assessmentYear, reconciliationIssues, effectiveConfig);
+    const record = createTaxReturn(
+      req.user!.id,
+      assessmentYear,
+      label,
+      input,
+      result,
+      reconciliationIssues,
+      effectiveConfig,
+    );
     res.status(201).json(serializeTaxReturn(record));
   } catch (err) {
     next(err);
@@ -119,14 +140,9 @@ taxReturnsRouter.post('/:id/efile', async (req, res, next) => {
     let itrForm: ItrForm | undefined;
     let itrJson: Record<string, unknown> | undefined;
     if (taxpayer) {
-      itrForm = recommendItrForm({
-        ...(input.otherIncomeSources ?? {}),
-        hasSalaryIncome: Boolean(input.salary),
-        hasSingleHouseProperty: Boolean(input.houseProperty),
-        hasCapitalGains: hasCapitalGains(input),
-        totalIncome: result[result.recommendedRegime].grossTotalIncome,
-        isResidentIndividual: true,
-      }).recommendedForm;
+      itrForm = recommendItrForm(
+        buildItrRecommenderInput(input, result[result.recommendedRegime]),
+      ).recommendedForm;
       try {
         itrJson = generateItrJson({
           form: itrForm,
@@ -204,6 +220,10 @@ taxReturnsRouter.post('/:id/email', async (req, res, next) => {
       res.status(404).json({ error: 'Tax return not found' });
       return;
     }
+    // An unconfirmed address may belong to someone else, so no financial data is sent to it.
+    if (isEmailConfigured() && !req.user!.emailVerified) {
+      throw new MailError('Confirm your email address before emailing a calculation.', 403);
+    }
     const pdf = await renderTaxReturnPdfBuffer(record);
     const result = await getMailProvider().send({
       to: req.user!.email,
@@ -225,17 +245,6 @@ taxReturnsRouter.post('/:id/email', async (req, res, next) => {
   }
 });
 
-function hasCapitalGains(input: TaxCalculationInput): boolean {
-  const gains = input.capitalGains;
-  if (!gains) return false;
-  return Boolean(
-    (gains.equitySTCG ?? 0) ||
-      (gains.equityLTCG ?? 0) ||
-      (gains.otherSTCG ?? 0) ||
-      (gains.otherLTCG ?? 0),
-  );
-}
-
 function serializeTaxReturn(record: ReturnType<typeof getTaxReturnById>) {
   if (!record) return record;
   return {
@@ -244,6 +253,12 @@ function serializeTaxReturn(record: ReturnType<typeof getTaxReturnById>) {
     label: record.label,
     input: JSON.parse(record.input_json),
     result: JSON.parse(record.result_json),
+    reconciliationIssues: record.reconciliation_issues_json
+      ? JSON.parse(record.reconciliation_issues_json)
+      : undefined,
+    effectiveConfig: record.effective_config_json
+      ? JSON.parse(record.effective_config_json)
+      : undefined,
     efilingStatus: record.efiling_status,
     efilingAckNumber: record.efiling_ack_number,
     efilingProvider: record.efiling_provider,

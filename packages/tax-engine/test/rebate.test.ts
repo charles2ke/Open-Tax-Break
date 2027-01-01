@@ -51,4 +51,15 @@ describe('calculateRebate87A', () => {
     const rebate = calculateRebate87A(500000, 50000, config.old.rebate87A);
     expect(rebate).toBe(12500);
   });
+
+  it('includes special-rate tax in marginal relief but caps the rebate at slab tax', () => {
+    const config = getConfig('FY2025-26');
+    const rebate = calculateRebate87A(
+      1201000,
+      30000,
+      config.new.rebate87A,
+      15000,
+    );
+    expect(rebate).toBe(30000);
+  });
 });

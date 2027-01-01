@@ -1,14 +1,27 @@
-import { useEffect, useState } from 'react';
-import type { AdvanceTaxResult, AssessmentYear, ItrRecommendation } from '@tax-break/tax-engine';
+import { useEffect, useMemo, useState } from 'react';
+import type {
+  AdvanceTaxResult,
+  ItrRecommendation,
+  TaxBreakdown,
+  TaxCalculationInput,
+} from '@tax-break/tax-engine';
+import { buildItrRecommenderInput, generateAdvanceTaxCalendar } from '@tax-break/tax-engine';
 import { calculateAdvanceTax, getItrRecommendation } from '../api';
 
 interface Props {
-  assessmentYear: AssessmentYear;
-  totalTaxLiability: number;
-  taxAlreadyPaid: number;
-  hasCapitalGains: boolean;
-  hasHouseProperty: boolean;
-  totalIncome: number;
+  input: TaxCalculationInput;
+  /** Result for the recommended regime. */
+  breakdown: TaxBreakdown;
+}
+
+/** Saves the installment dates as a calendar file the user can add to any calendar app. */
+function downloadCalendar(calendar: string, assessmentYear: string) {
+  const url = URL.createObjectURL(new Blob([calendar], { type: 'text/calendar' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `advance-tax-${assessmentYear}.ics`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 /** Pre-login challan (e-Pay Tax) flow on the income tax portal. */
@@ -23,31 +36,24 @@ function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
-export function AdvanceTaxAndItrSection({
-  assessmentYear,
-  totalTaxLiability,
-  taxAlreadyPaid,
-  hasCapitalGains,
-  hasHouseProperty,
-  totalIncome,
-}: Props) {
+export function AdvanceTaxAndItrSection({ input, breakdown }: Props) {
+  const { assessmentYear, taxAlreadyPaid = 0 } = input;
+  const { totalTaxLiability } = breakdown;
+  const itrInput = useMemo(() => buildItrRecommenderInput(input, breakdown), [input, breakdown]);
+  const isPresumptive = itrInput.isPresumptiveTaxationScheme;
   const [advanceTax, setAdvanceTax] = useState<AdvanceTaxResult | undefined>();
   const [itr, setItr] = useState<ItrRecommendation | undefined>();
 
   useEffect(() => {
-    calculateAdvanceTax(totalTaxLiability, taxAlreadyPaid, assessmentYear)
+    calculateAdvanceTax(totalTaxLiability, taxAlreadyPaid, assessmentYear, isPresumptive)
       .then(setAdvanceTax)
       .catch(() => setAdvanceTax(undefined));
-    getItrRecommendation({
-      hasSalaryIncome: true,
-      hasSingleHouseProperty: hasHouseProperty,
-      hasCapitalGains,
-      totalIncome,
-      isResidentIndividual: true,
-    })
+    getItrRecommendation(itrInput)
       .then(setItr)
       .catch(() => setItr(undefined));
-  }, [assessmentYear, totalTaxLiability, taxAlreadyPaid, hasCapitalGains, hasHouseProperty, totalIncome]);
+  }, [assessmentYear, totalTaxLiability, taxAlreadyPaid, isPresumptive, itrInput]);
+
+  const calendar = advanceTax && generateAdvanceTaxCalendar(advanceTax);
 
   return (
     <div className="mt-10 grid gap-6 sm:grid-cols-2">
@@ -103,6 +109,15 @@ export function AdvanceTaxAndItrSection({
                   amount due above; we never handle your payment.
                 </p>
               </div>
+              {calendar && (
+                <button
+                  type="button"
+                  onClick={() => downloadCalendar(calendar, assessmentYear)}
+                  className="mt-3 rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
+                >
+                  Add reminders to my calendar (.ics)
+                </button>
+              )}
               {advanceTax.totalInterest > 0 && (
                 <p className="mt-2 text-xs text-amber-700">
                   Estimated interest (Sec 234B/234C) if unpaid on time:{' '}

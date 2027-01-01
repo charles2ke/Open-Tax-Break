@@ -1,4 +1,8 @@
-import type { UkStudentLoanPlan, UkTaxCalculationInput } from '@tax-break/tax-engine';
+import type {
+  UkMarriageAllowance,
+  UkStudentLoanPlan,
+  UkTaxCalculationInput,
+} from '@tax-break/tax-engine';
 import { NumberField } from './NumberField';
 
 export interface UkFormState {
@@ -12,6 +16,9 @@ export interface UkFormState {
   pensionContributions: number;
   giftAidDonations: number;
   studentLoanPlan: UkStudentLoanPlan;
+  scottishTaxpayer: boolean;
+  marriageAllowance: UkMarriageAllowance;
+  voluntaryClass2: boolean;
 }
 
 export const initialUkFormState: UkFormState = {
@@ -25,7 +32,16 @@ export const initialUkFormState: UkFormState = {
   pensionContributions: 0,
   giftAidDonations: 0,
   studentLoanPlan: 'none',
+  scottishTaxpayer: false,
+  marriageAllowance: 'none',
+  voluntaryClass2: false,
 };
+
+const MARRIAGE_ALLOWANCE_OPTIONS: { value: UkMarriageAllowance; label: string }[] = [
+  { value: 'none', label: 'Not claimed' },
+  { value: 'receive', label: 'I receive it from my spouse' },
+  { value: 'transfer', label: 'I transfer it to my spouse' },
+];
 
 const STUDENT_LOAN_OPTIONS: { value: UkStudentLoanPlan; label: string }[] = [
   { value: 'none', label: 'No student loan' },
@@ -49,6 +65,9 @@ export function toUkTaxCalculationInput(form: UkFormState): UkTaxCalculationInpu
     pensionContributions: form.pensionContributions,
     giftAidDonations: form.giftAidDonations,
     studentLoanPlan: form.studentLoanPlan,
+    scottishTaxpayer: form.scottishTaxpayer,
+    marriageAllowance: form.marriageAllowance,
+    voluntaryClass2: form.voluntaryClass2,
   };
 }
 
@@ -71,9 +90,23 @@ export function UkSection({ form, onChange, step }: Props) {
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-slate-900">1. Employment Income</h2>
           <p className="text-xs text-slate-500">
-            2026/27 rates for a resident of England, Wales or Northern Ireland. Scottish income tax
-            rates are not applied.
+            2026/27 rates. Tick the box below if your main home is in Scotland.
           </p>
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={form.scottishTaxpayer}
+              onChange={(e) => update({ scottishTaxpayer: e.target.checked })}
+              className="mt-1"
+            />
+            <span>
+              I am a Scottish taxpayer
+              <span className="block text-xs text-slate-500">
+                Scottish rates (19% to 48%) apply to pay, self-employment and rental profit. Savings
+                and dividends keep the UK rates.
+              </span>
+            </span>
+          </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <NumberField
               label="Gross annual salary (£)"
@@ -113,7 +146,7 @@ export function UkSection({ form, onChange, step }: Props) {
               example="£10,000"
               value={form.selfEmploymentIncome}
               onChange={(v) => update({ selfEmploymentIncome: v })}
-              helpText="Profit from self-employment or freelancing after expenses. Class 2 and Class 4 National Insurance are not included."
+              helpText="Profit from self-employment or freelancing after expenses. Class 4 National Insurance is added."
             />
             <NumberField
               label="Property rental profit (£)"
@@ -138,6 +171,24 @@ export function UkSection({ form, onChange, step }: Props) {
             />
           </div>
         </section>
+      )}
+
+      {show(1) && form.selfEmploymentIncome > 0 && (
+        <label className="flex items-start gap-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={form.voluntaryClass2}
+            onChange={(e) => update({ voluntaryClass2: e.target.checked })}
+            className="mt-1"
+          />
+          <span>
+            Pay voluntary Class 2 National Insurance
+            <span className="block text-xs text-slate-500">
+              Only applies when your profit is below the small profits threshold, to keep your State
+              Pension record.
+            </span>
+          </span>
+        </label>
       )}
 
       {show(2) && (
@@ -181,6 +232,30 @@ export function UkSection({ form, onChange, step }: Props) {
               <span className="mt-1 block text-xs text-slate-500">
                 Repayments are taken from earnings above the plan threshold and added to your total
                 deductions.
+              </span>
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium text-slate-700">Marriage Allowance</span>
+              <span className="mt-0.5 block text-xs font-normal text-slate-400">
+                Example: I receive it from my spouse
+              </span>
+              <select
+                className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
+                value={form.marriageAllowance}
+                onChange={(e) =>
+                  update({ marriageAllowance: e.target.value as UkMarriageAllowance })
+                }
+              >
+                {MARRIAGE_ALLOWANCE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-slate-500">
+                Moves £1,260 of the personal allowance between spouses, worth up to £252. The
+                calculator checks this person's rate-band eligibility; your spouse must also
+                qualify.
               </span>
             </label>
           </div>

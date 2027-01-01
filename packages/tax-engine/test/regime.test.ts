@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { calculateTaxForRegime } from '../src/calculators/regime';
+import { compareRegimes } from '../src/calculators/compare';
+import { runPreFilingChecks } from '../src/checks/preFiling';
+import { getConfig } from '../src/config';
 import { TaxCalculationInput } from '../src/types';
 
 describe('calculateTaxForRegime', () => {
@@ -13,6 +16,38 @@ describe('calculateTaxForRegime', () => {
     expect(oldResult.totalTaxLiability).toBe(0);
     expect(newResult.totalTaxLiability).toBe(0);
     expect(oldResult.grossTotalIncome).toBe(0);
+  });
+
+  describe('pre-filing effective configuration', () => {
+    it('uses an exact override and can suppress unknown-snapshot cap warnings', () => {
+      const input: TaxCalculationInput = {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        salary: {
+          basic: 1200000,
+          hraReceived: 0,
+          rentPaid: 0,
+          cityType: 'metro',
+          lta: 0,
+          specialAllowance: 0,
+        },
+        deductions: { section80C: 200000 },
+      };
+      const result = compareRegimes(input);
+      const override = structuredClone(getConfig('FY2025-26'));
+      override.section80C = { cap: 123456 };
+
+      const overrideIssues = runPreFilingChecks(input, result, {}, override);
+      expect(overrideIssues).toContainEqual(
+        expect.objectContaining({
+          id: '80c-cap',
+          message: expect.stringContaining('₹1,23,456'),
+        }),
+      );
+
+      const unknownSnapshotIssues = runPreFilingChecks(input, result, {}, null);
+      expect(unknownSnapshotIssues.some((issue) => issue.id === '80c-cap')).toBe(false);
+    });
   });
 
   it('computes a salary-only case correctly for both regimes (FY2024-25, below 60)', () => {
@@ -211,6 +246,28 @@ describe('calculateTaxForRegime', () => {
     expect(withResult.totalTaxLiability).toBeGreaterThan(baseResult.totalTaxLiability);
   });
 
+  it('reports cess on every kind of tax, so the parts add up to the total', () => {
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        otherIncome: { otherInterest: 2000000 },
+        capitalGains: { equityLTCG: 225000 },
+        vda: { gains: 80000 },
+      },
+      'new',
+    );
+
+    const tax =
+      result.taxAfterRebate +
+      result.surcharge +
+      result.capitalGains.totalCapitalGainsTax +
+      result.vda!.tax;
+    expect(result.vda!.tax).toBe(24000);
+    expect(result.cess).toBeCloseTo(tax * 0.04);
+    expect(result.totalTaxLiability).toBe(Math.round(tax + result.cess));
+  });
+
   it('adds other STCG to gross total income and taxes it at slab rates', () => {
     const withCapitalGains: TaxCalculationInput = {
       assessmentYear: 'FY2025-26',
@@ -220,6 +277,193 @@ describe('calculateTaxForRegime', () => {
     const result = calculateTaxForRegime(withCapitalGains, 'new');
     expect(result.grossTotalIncome).toBe(100000);
     expect(result.capitalGains.totalCapitalGainsTax).toBe(0);
+  });
+
+  it.each(['nonResident', 'rnor'] as const)(
+    'taxes Indian unlisted employer-share short- and long-term gains for %s',
+    (residency) => {
+      const base: TaxCalculationInput = {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        residency,
+        otherIncome: { otherIncome: 2000000 },
+      };
+      const withoutGains = calculateTaxForRegime(base, 'new');
+      const withGains = calculateTaxForRegime(
+        {
+          ...base,
+          esopRsu: {
+            gainSource: 'indianUnlisted',
+            shortTermGain: 100000,
+            longTermGain: 200000,
+          },
+        },
+        'new',
+      );
+
+      expect(withGains.capitalGains.otherSTCGAddedToIncome).toBe(100000);
+      expect(withGains.taxableIncome - withoutGains.taxableIncome).toBe(100000);
+      expect(withGains.taxBeforeRebate - withoutGains.taxBeforeRebate).toBe(25000);
+      expect(withGains.capitalGains.otherLTCG).toBe(200000);
+      expect(withGains.capitalGains.otherLTCGTax).toBe(25000);
+      expect(withGains.totalTaxLiability - withoutGains.totalTaxLiability).toBe(52000);
+    },
+  );
+
+  it.each(['resident', 'nonResident', 'rnor'] as const)(
+    'taxes Indian listed employer-share gains as equity capital gains for %s',
+    (residency) => {
+      const result = calculateTaxForRegime(
+        {
+          assessmentYear: 'FY2025-26',
+          ageCategory: 'below60',
+          residency,
+          esopRsu: {
+            gainSource: 'indianListed',
+            shortTermGain: 100000,
+            longTermGain: 200000,
+          },
+        },
+        'new',
+      );
+
+      expect(result.capitalGains.equitySTCG).toBe(100000);
+      expect(result.capitalGains.equitySTCGTax).toBe(residency === 'nonResident' ? 20000 : 0);
+      expect(result.capitalGains.equityLTCG).toBe(200000);
+      expect(result.capitalGains.equityLTCGTax).toBe(residency === 'nonResident' ? 9375 : 0);
+      expect(result.capitalGains.otherSTCGAddedToIncome).toBe(0);
+      expect(result.capitalGains.otherLTCG).toBe(0);
+    },
+  );
+
+  it('applies the resident shortfall once across multiple special-rate gains', () => {
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        otherIncome: { otherIncome: 100000 },
+        capitalGains: { equitySTCG: 250000, equityLTCG: 250000 },
+      },
+      'new',
+    );
+    expect(result.capitalGains.equitySTCGTax).toBe(0);
+    expect(result.capitalGains.equityLTCGTax).toBe(9375);
+    expect(result.capitalGains.equityLTCGExemptionUsed).toBe(125000);
+    expect(result.capitalGains.totalCapitalGainsTax).toBe(9375);
+    expect(result.totalTaxLiability).toBe(9750);
+  });
+
+  it('applies the resident basic exemption alongside the Section 112A annual threshold', () => {
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        otherIncome: { otherIncome: 250000 },
+        capitalGains: { equityLTCG: 600000 },
+      },
+      'new',
+    );
+    expect(result.capitalGains.equityLTCGTax).toBe(40625);
+    expect(result.capitalGains.equityLTCGExemptionUsed).toBe(125000);
+  });
+
+  it('uses age-specific old-regime limits for individuals and the basic limit for HUFs', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'above80',
+      capitalGains: { otherLTCG: 400000 },
+    };
+    expect(calculateTaxForRegime(input, 'old').capitalGains.otherLTCGTax).toBe(0);
+    expect(
+      calculateTaxForRegime({ ...input, taxpayerType: 'huf' }, 'old').capitalGains.otherLTCGTax,
+    ).toBe(18750);
+    expect(
+      calculateTaxForRegime({ ...input, residency: 'nonResident' }, 'old').capitalGains.otherLTCGTax,
+    ).toBe(50000);
+  });
+
+  it('includes special-rate VDA income when determining the capital-gains shortfall', () => {
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        capitalGains: { equitySTCG: 300000 },
+        vda: { gains: 200000, losses: 0 },
+      },
+      'new',
+    );
+    expect(result.capitalGains.equitySTCGTax).toBe(20000);
+    expect(result.vda.tax).toBe(60000);
+    expect(result.totalTaxLiability).toBe(83200);
+  });
+
+  it.each(['resident', 'rnor', 'nonResident'] as const)(
+    'does not reduce special-rate VDA tax or reuse its exemption when VDA exceeds the limit for %s',
+    (residency) => {
+      const result = calculateTaxForRegime(
+        {
+          assessmentYear: 'FY2025-26',
+          ageCategory: 'below60',
+          residency,
+          capitalGains: { equitySTCG: 300000 },
+          vda: { gains: 500000 },
+        },
+        'new',
+      );
+      expect(result.capitalGains.equitySTCGTax).toBe(60000);
+      expect(result.vda.tax).toBe(150000);
+    },
+  );
+
+  it('uses the configured basic exemption when calculating resident gains tax', () => {
+    const config = structuredClone(getConfig('FY2025-26'));
+    config.new.slabs.below60 = [
+      { from: 0, to: 200000, rate: 0 },
+      { from: 200000, to: null, rate: 0.1 },
+    ];
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        capitalGains: { equitySTCG: 300000 },
+      },
+      'new',
+      config,
+    );
+    expect(result.capitalGains.equitySTCGTax).toBe(20000);
+  });
+
+  it('includes unclassified employer-share gains for non-residents, but excludes explicit foreign gains', () => {
+    const unclassifiedShareResult = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        residency: 'nonResident',
+        esopRsu: {
+          shortTermGain: 100000,
+          longTermGain: 200000,
+        },
+      },
+      'new',
+    );
+    expect(unclassifiedShareResult.grossTotalIncome).toBe(100000);
+    expect(unclassifiedShareResult.capitalGains.otherLTCG).toBe(200000);
+    expect(unclassifiedShareResult.capitalGains.otherLTCGTax).toBeGreaterThan(0);
+
+    for (const residency of ['nonResident', 'rnor'] as const) {
+      const foreignShareResult = calculateTaxForRegime(
+        {
+          assessmentYear: 'FY2025-26',
+          ageCategory: 'below60',
+          residency,
+          esopRsu: { gainSource: 'foreign', shortTermGain: 100000, longTermGain: 200000 },
+        },
+        'new',
+      );
+      expect(foreignShareResult.grossTotalIncome).toBe(0);
+      expect(foreignShareResult.capitalGains.otherLTCG).toBe(0);
+      expect(foreignShareResult.capitalGains.totalCapitalGainsTax).toBe(0);
+    }
   });
 
   it('limits the standard deduction to the salary income actually earned', () => {
@@ -275,6 +519,7 @@ describe('calculateTaxForRegime', () => {
     const input: TaxCalculationInput = {
       assessmentYear: 'FY2023-24',
       ageCategory: 'below60',
+      otherIncome: { otherIncome: 300000 },
       capitalGains: { equitySTCG: 100000, equityLTCG: 200000 },
     };
     const result = calculateTaxForRegime(input, 'new');

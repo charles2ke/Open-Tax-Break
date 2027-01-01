@@ -1,21 +1,30 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
   InternationalTaxCalculationInput,
+  ReconciliationSources,
   TaxCalculationInput,
   TaxCountry,
   UsState,
 } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
-import { initialFormState } from '../formTypes';
+import { hasUnclassifiedEsopShares, initialFormState, toTaxCalculationInput } from '../formTypes';
+import { updateLatestStatementRead, updatePendingStatementReads } from '../statementReadTracker';
 import { COUNTRY_OPTIONS, getCountryOption } from '../countries';
 import { BasicInfoSection } from './BasicInfoSection';
 import { SalarySection } from './SalarySection';
 import { HousePropertySection } from './HousePropertySection';
 import { OtherIncomeSection } from './OtherIncomeSection';
 import { DeductionsSection } from './DeductionsSection';
-import { CapitalGainsSection } from './CapitalGainsSection';
+import { CapitalGainsSection, updateVdaReviewStatus } from './CapitalGainsSection';
 import { Form26ASUpload } from './Form26ASUpload';
+import { Form16Upload } from './Form16Upload';
+import { AisUpload } from './AisUpload';
+import { ReconciliationPanel } from './ReconciliationPanel';
+import { BusinessIncomeSection } from './BusinessIncomeSection';
+import { VdaSection } from './VdaSection';
+import { ForeignIncomeSection } from './ForeignIncomeSection';
+import { BroughtForwardLossesSection } from './BroughtForwardLossesSection';
 import {
   IrelandSection,
   IRELAND_STEP_TITLES,
@@ -51,6 +60,7 @@ import {
   toSingaporeTaxCalculationInput,
 } from './SingaporeSection';
 import type { SingaporeFormState } from './SingaporeSection';
+import type { VdaReviewStatus } from './VdaSection';
 
 const INDIA_STEP_TITLES = [
   'Basic info',
@@ -59,10 +69,18 @@ const INDIA_STEP_TITLES = [
   'Other income',
   'Deductions',
   'Capital gains',
+  'Business & trading',
+  'Crypto',
+  'Foreign income',
+  'Earlier losses',
 ];
 
 interface Props {
-  onSubmit: (input: TaxCalculationInput | InternationalTaxCalculationInput) => void;
+  onSubmit: (
+    input: TaxCalculationInput | InternationalTaxCalculationInput,
+    /** Statements imported into the India form, for the checks on the results page. */
+    sources?: ReconciliationSources,
+  ) => void;
   isSubmitting: boolean;
   errorMessage?: string;
   initialCountry?: TaxCountry;
@@ -70,25 +88,6 @@ interface Props {
   initialAnnualIncome?: number;
   /** US state to fill in when `initialCountry` is the US. */
   initialUsState?: UsState | '';
-}
-
-function toTaxCalculationInput(form: FormState): TaxCalculationInput {
-  return {
-    assessmentYear: form.assessmentYear,
-    ageCategory: form.ageCategory,
-    salary: form.salary,
-    houseProperty: form.houseProperty,
-    otherIncome: form.otherIncome,
-    deductions: {
-      section80C: form.deductions.section80C,
-      section80D: form.deductions.section80D,
-      section80CCD1B: form.deductions.section80CCD1B,
-      section80E: form.deductions.section80E,
-      section80G: form.deductions.section80G,
-    },
-    capitalGains: form.capitalGains,
-    taxAlreadyPaid: form.taxAlreadyPaid,
-  };
 }
 
 export function TaxForm({
@@ -108,8 +107,30 @@ export function TaxForm({
       ? { ...initialFormState, salary: { ...initialFormState.salary, basic: initialAnnualIncome } }
       : initialFormState,
   );
+  const [sources, setSources] = useState<ReconciliationSources>({});
+  const [uploadedForm16Years, setUploadedForm16Years] = useState<string[]>([]);
+  const [uploadedAisYears, setUploadedAisYears] = useState<string[]>([]);
+  const [uploadedAisYearWarnings, setUploadedAisYearWarnings] = useState<string[]>([]);
+  const [showAisSummary, setShowAisSummary] = useState(true);
+  const [vdaReviewStatus, setVdaReviewStatus] = useState<VdaReviewStatus>({
+    gainLossTotals: false,
+    saleConsideration: false,
+  });
+  const [showEsopSourceError, setShowEsopSourceError] = useState(false);
   const [country, setCountry] = useState<TaxCountry>(initialCountry ?? 'india');
   const [step, setStep] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
+  const pendingStatementReadsRef = useRef<ReadonlySet<symbol>>(new Set());
+  const latestStatementReadsRef = useRef(new Map<string, symbol>());
+  const [pendingStatementReads, setPendingStatementReads] = useState<ReadonlySet<symbol>>(
+    () => new Set(),
+  );
+  const updateStatementReadPending = (scope: string, token: symbol, pending: boolean) => {
+    const next = updatePendingStatementReads(pendingStatementReadsRef.current, token, pending);
+    pendingStatementReadsRef.current = next;
+    setPendingStatementReads(next);
+    return updateLatestStatementRead(latestStatementReadsRef.current, scope, token, pending);
+  };
   const [irelandForm, setIrelandForm] = useState<IrelandFormState>(() =>
     withSalary(initialIrelandFormState, 'ireland'),
   );
@@ -141,11 +162,102 @@ export function TaxForm({
           case 4:
             return <DeductionsSection form={form} onChange={handleChange} />;
           case 5:
-            return <CapitalGainsSection form={form} onChange={handleChange} />;
+            return (
+              <CapitalGainsSection
+                form={form}
+                onChange={handleChange}
+                reviewStatus={vdaReviewStatus}
+                onReviewConfirmed={() =>
+                  setVdaReviewStatus({ gainLossTotals: false, saleConsideration: false })
+                }
+                onReviewStatusChange={(summary) =>
+                  setVdaReviewStatus((status) => updateVdaReviewStatus(status, summary))
+                }
+                onPendingChange={(token, pending) =>
+                  updateStatementReadPending('india-capital-gains', token, pending)
+                }
+              />
+            );
+          case 6:
+            return <BusinessIncomeSection form={form} onChange={handleChange} />;
+          case 7:
+            return (
+              <VdaSection
+                form={form}
+                onChange={handleChange}
+                reviewStatus={vdaReviewStatus}
+                onReviewConfirmed={() =>
+                  setVdaReviewStatus({ gainLossTotals: false, saleConsideration: false })
+                }
+              />
+            );
+          case 8:
+            return <ForeignIncomeSection form={form} onChange={handleChange} />;
+          case 9:
+            return <BroughtForwardLossesSection form={form} onChange={handleChange} />;
           default:
             return (
               <>
-                <Form26ASUpload assessmentYear={form.assessmentYear} onChange={handleChange} />
+                <Form16Upload
+                  assessmentYear={form.assessmentYear}
+                  summary={sources.form16 ?? null}
+                  historicalFinancialYears={uploadedForm16Years}
+                  onChange={handleChange}
+                  onImport={(form16) => {
+                    const financialYear = form16.financialYear;
+                    if (financialYear) {
+                      setUploadedForm16Years((years) =>
+                        years.includes(financialYear)
+                          ? years
+                          : [...years, financialYear],
+                      );
+                    }
+                    setSources((s) => ({ ...s, form16 }));
+                  }}
+                  onPendingChange={(token, pending) =>
+                    updateStatementReadPending('form16', token, pending)
+                  }
+                />
+                <Form26ASUpload
+                  assessmentYear={form.assessmentYear}
+                  onChange={handleChange}
+                  onImport={(form26as) => setSources((s) => ({ ...s, form26as }))}
+                  onPendingChange={(token, pending) =>
+                    updateStatementReadPending('form26as', token, pending)
+                  }
+                />
+                <AisUpload
+                  assessmentYear={form.assessmentYear}
+                  historicalFinancialYears={uploadedAisYears}
+                  historicalYearWarnings={uploadedAisYearWarnings}
+                  summary={sources.ais ?? null}
+                  showSummary={showAisSummary}
+                  onSummaryVisibilityChange={setShowAisSummary}
+                  onChange={handleChange}
+                  onImport={(ais) => {
+                    const financialYear = ais.financialYear;
+                    if (financialYear) {
+                      setUploadedAisYears((years) =>
+                        years.includes(financialYear) ? years : [...years, financialYear],
+                      );
+                    }
+                    const conflictingYearWarning = ais.warnings.find((warning) =>
+                      warning.startsWith('The AIS contains conflicting financial years'),
+                    );
+                    if (conflictingYearWarning) {
+                      setUploadedAisYearWarnings((warnings) =>
+                        warnings.includes(conflictingYearWarning)
+                          ? warnings
+                          : [...warnings, conflictingYearWarning],
+                      );
+                    }
+                    setSources((s) => ({ ...s, ais }));
+                  }}
+                  onPendingChange={(token, pending) =>
+                    updateStatementReadPending('ais', token, pending)
+                  }
+                />
+                <ReconciliationPanel form={form} sources={sources} />
                 <BasicInfoSection form={form} onChange={handleChange} />
               </>
             );
@@ -179,30 +291,63 @@ export function TaxForm({
     if (country === 'us') {
       return US_STEP_TITLES.map((title, index) => ({
         title,
-        content: <UsSection form={usForm} onChange={setUsForm} step={index} />,
+        content: (
+          <UsSection
+            form={usForm}
+            onChange={setUsForm}
+            step={index}
+            onStatementReadPending={(token, pending) =>
+              updateStatementReadPending('us-capital-gains', token, pending)
+            }
+          />
+        ),
       }));
     }
     return SINGAPORE_STEP_TITLES.map((title, index) => ({
       title,
       content: <SingaporeSection form={singaporeForm} onChange={setSingaporeForm} step={index} />,
     }));
-  }, [country, form, irelandForm, netherlandsForm, ukForm, usForm, singaporeForm]);
+  }, [
+    country,
+    form,
+    sources,
+    uploadedForm16Years,
+    uploadedAisYears,
+    uploadedAisYearWarnings,
+    showAisSummary,
+    vdaReviewStatus,
+    irelandForm,
+    netherlandsForm,
+    ukForm,
+    usForm,
+    singaporeForm,
+  ]);
 
   const currentStep = Math.min(step, steps.length - 1);
   const isLastStep = currentStep === steps.length - 1;
 
   const goToStep = (next: number) => {
+    if (pendingStatementReadsRef.current.size > 0) return;
+    if (formRef.current && !formRef.current.reportValidity()) return;
     setStep(Math.max(0, Math.min(next, steps.length - 1)));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
     <form
+      ref={formRef}
       className="mx-auto max-w-3xl space-y-8 px-4 py-10"
       onSubmit={(e) => {
         e.preventDefault();
+        if (pendingStatementReadsRef.current.size > 0) return;
         if (country === 'india') {
-          onSubmit(toTaxCalculationInput(form));
+          if (hasUnclassifiedEsopShares(form.esopRsu)) {
+            setShowEsopSourceError(true);
+            setStep(8);
+            return;
+          }
+          setShowEsopSourceError(false);
+          onSubmit(toTaxCalculationInput(form), sources);
         } else if (country === 'ireland') {
           onSubmit(toIrelandTaxCalculationInput(irelandForm));
         } else if (country === 'netherlands') {
@@ -235,7 +380,10 @@ export function TaxForm({
                 type="button"
                 role="radio"
                 aria-checked={isSelected}
+                disabled={pendingStatementReads.size > 0}
                 onClick={() => {
+                  if (pendingStatementReadsRef.current.size > 0) return;
+                  if (formRef.current && !formRef.current.reportValidity()) return;
                   setCountry(option.value);
                   setStep(0);
                 }}
@@ -278,6 +426,7 @@ export function TaxForm({
               <li key={s.title}>
                 <button
                   type="button"
+                  disabled={pendingStatementReads.size > 0}
                   onClick={() => goToStep(index)}
                   aria-current={index === currentStep ? 'step' : undefined}
                   className={`rounded-full px-3 py-1 text-xs font-medium transition ${
@@ -296,13 +445,18 @@ export function TaxForm({
 
       <div className="space-y-6">{steps[currentStep].content}</div>
 
+      {showEsopSourceError && country === 'india' && hasUnclassifiedEsopShares(form.esopRsu) && (
+        <p role="alert" className="text-sm font-medium text-red-600">
+          Select the share issuer in Foreign income before calculating employer-share income.
+        </p>
+      )}
       {errorMessage && <p className="text-sm font-medium text-red-600">{errorMessage}</p>}
 
       <div className="flex flex-col gap-3 border-t border-slate-200 pt-6 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
           onClick={() => goToStep(currentStep - 1)}
-          disabled={currentStep === 0}
+          disabled={currentStep === 0 || pendingStatementReads.size > 0}
           className="rounded-md border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
         >
           ← Back
@@ -311,6 +465,7 @@ export function TaxForm({
           {!isLastStep && (
             <button
               type="button"
+              disabled={pendingStatementReads.size > 0}
               onClick={() => goToStep(currentStep + 1)}
               className="rounded-md bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500"
             >
@@ -319,17 +474,26 @@ export function TaxForm({
           )}
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || pendingStatementReads.size > 0}
             className={`rounded-md px-6 py-2.5 text-sm font-semibold shadow-sm disabled:opacity-60 ${
               isLastStep
                 ? 'bg-indigo-600 text-white hover:bg-indigo-500'
                 : 'border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
             }`}
           >
-            {isSubmitting ? 'Calculating…' : 'Calculate Tax'}
+            {isSubmitting
+              ? 'Calculating…'
+              : pendingStatementReads.size > 0
+                ? 'Reading statements…'
+                : 'Calculate Tax'}
           </button>
         </div>
       </div>
+      {pendingStatementReads.size > 0 && (
+        <p role="status" className="text-xs text-slate-500">
+          Wait for your statement to finish reading before navigating or calculating.
+        </p>
+      )}
       {!isLastStep && (
         <p className="text-xs text-slate-500">
           Every field is optional — leave anything that does not apply to you empty and calculate

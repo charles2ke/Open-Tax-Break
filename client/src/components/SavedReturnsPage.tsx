@@ -11,6 +11,8 @@ import {
   refreshEfilingStatus,
 } from '../api';
 import type { ItrTaxpayerInput, SavedTaxReturn } from '../api';
+import { runPreFilingChecks } from '@tax-break/tax-engine';
+import { SavedReturnsComparison } from './SavedReturnsComparison';
 
 interface Props {
   onBack: () => void;
@@ -22,6 +24,33 @@ function formatCurrency(amount: number): string {
     currency: 'INR',
     maximumFractionDigits: 0,
   }).format(amount);
+}
+
+/** Problems worth fixing before the saved return is exported or filed. */
+function FilingWarnings({ saved }: { saved: SavedTaxReturn }) {
+  const recalculated = runPreFilingChecks(
+    saved.input,
+    saved.result,
+    {},
+    saved.effectiveConfig ?? null,
+  );
+  const issues = [
+    ...recalculated,
+    ...(saved.reconciliationIssues ?? []).filter(
+      (savedIssue) =>
+        !recalculated.some((issue) => issue.id === savedIssue.id),
+    ),
+  ];
+  if (issues.length === 0) return null;
+  return (
+    <ul className="mt-3 space-y-1 rounded-md bg-amber-50 p-3 text-xs text-amber-900">
+      {issues.map((issue) => (
+        <li key={issue.id}>
+          <span className="font-semibold">Check before filing:</span> {issue.message}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function SavedReturnsPage({ onBack }: Props) {
@@ -145,152 +174,157 @@ export function SavedReturnsPage({ onBack }: Props) {
           &quot;Save this calculation&quot; on the results page.
         </p>
       ) : (
-        <ul className="mt-6 space-y-4">
-          {returns.map((r) => (
-            <li key={r.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-semibold text-slate-900">
-                    {r.label || `Tax Return #${r.id}`} - {r.assessmentYear}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Saved {new Date(r.createdAt).toLocaleString('en-IN')}
-                  </p>
-                  <p className="text-sm text-slate-700">
-                    Total tax ({r.result.recommendedRegime} regime):{' '}
-                    {formatCurrency(r.result[r.result.recommendedRegime].totalTaxLiability)}
-                  </p>
-                  {r.efilingStatus && (
-                    <p className="text-xs text-emerald-700">
-                      e-Filed: {r.efilingStatus} (Ack #{r.efilingAckNumber})
-                      {r.efilingProvider ? ` via ${r.efilingProvider}` : ''}
+        <>
+          <SavedReturnsComparison returns={returns} />
+          <ul className="mt-6 space-y-4">
+            {returns.map((r) => (
+              <li key={r.id} className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-slate-900">
+                      {r.label || `Tax Return #${r.id}`} - {r.assessmentYear}
                     </p>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={exportPdfUrl(r.id)}
-                    className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    PDF
-                  </a>
-                  <a
-                    href={exportExcelUrl(r.id)}
-                    className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Excel
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void handleEmail(r.id)}
-                    disabled={busyId === r.id}
-                    className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    Email PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleEfile(r.id)}
-                    disabled={busyId === r.id}
-                    className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
-                  >
-                    e-File
-                  </button>
-                  {r.efilingStatus && (
+                    <p className="text-xs text-slate-500">
+                      Saved {new Date(r.createdAt).toLocaleString('en-IN')}
+                    </p>
+                    <p className="text-sm text-slate-700">
+                      Total tax ({r.result.recommendedRegime} regime):{' '}
+                      {formatCurrency(r.result[r.result.recommendedRegime].totalTaxLiability)}
+                    </p>
+                    {r.efilingStatus && (
+                      <p className="text-xs text-emerald-700">
+                        e-Filed: {r.efilingStatus} (Ack #{r.efilingAckNumber})
+                        {r.efilingProvider ? ` via ${r.efilingProvider}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={exportPdfUrl(r.id)}
+                      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      PDF
+                    </a>
+                    <a
+                      href={exportExcelUrl(r.id)}
+                      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Excel
+                    </a>
                     <button
                       type="button"
-                      onClick={() => void handleRefreshStatus(r.id)}
+                      onClick={() => void handleEmail(r.id)}
+                      disabled={busyId === r.id}
+                      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      Email PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleEfile(r.id)}
                       disabled={busyId === r.id}
                       className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
                     >
-                      Refresh status
+                      e-File
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(r.id)}
-                    className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-
-              {efilingFormFor === r.id && (
-                <form
-                  className="mt-4 space-y-3 rounded-md border border-indigo-200 bg-indigo-50/60 p-3"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void submitEfile(r.id, {
-                      ...taxpayer,
-                      pan: taxpayer.pan.trim().toUpperCase(),
-                    });
-                  }}
-                >
-                  <p className="text-xs text-slate-600">
-                    Filing through an authorised intermediary needs the details printed on your PAN
-                    card so the ITR JSON can be generated.
-                  </p>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="block">
-                      <span className="text-xs font-medium text-slate-700">PAN</span>
-                      <input
-                        required
-                        maxLength={10}
-                        value={taxpayer.pan}
-                        onChange={(e) => setTaxpayer((t) => ({ ...t, pan: e.target.value }))}
-                        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm uppercase shadow-sm"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-xs font-medium text-slate-700">Date of birth</span>
-                      <input
-                        required
-                        type="date"
-                        value={taxpayer.dateOfBirth}
-                        onChange={(e) => setTaxpayer((t) => ({ ...t, dateOfBirth: e.target.value }))}
-                        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-xs font-medium text-slate-700">First name</span>
-                      <input
-                        value={taxpayer.firstName ?? ''}
-                        onChange={(e) => setTaxpayer((t) => ({ ...t, firstName: e.target.value }))}
-                        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-xs font-medium text-slate-700">Surname</span>
-                      <input
-                        required
-                        value={taxpayer.lastName}
-                        onChange={(e) => setTaxpayer((t) => ({ ...t, lastName: e.target.value }))}
-                        className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
-                      />
-                    </label>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      disabled={busyId === r.id}
-                      className="rounded-md bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                    >
-                      {busyId === r.id ? 'Submitting…' : 'Submit to the e-filing portal'}
-                    </button>
+                    {r.efilingStatus && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRefreshStatus(r.id)}
+                        disabled={busyId === r.id}
+                        className="rounded-md border border-indigo-300 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                      >
+                        Refresh status
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setEfilingFormFor(undefined)}
-                      className="rounded-md border border-slate-300 px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      onClick={() => handleDelete(r.id)}
+                      className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
                     >
-                      Cancel
+                      Delete
                     </button>
                   </div>
-                </form>
-              )}
-            </li>
-          ))}
-        </ul>
+                </div>
+
+                <FilingWarnings saved={r} />
+
+                {efilingFormFor === r.id && (
+                  <form
+                    className="mt-4 space-y-3 rounded-md border border-indigo-200 bg-indigo-50/60 p-3"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void submitEfile(r.id, {
+                        ...taxpayer,
+                        pan: taxpayer.pan.trim().toUpperCase(),
+                      });
+                    }}
+                  >
+                    <p className="text-xs text-slate-600">
+                      Filing through an authorised intermediary needs the details printed on your PAN
+                      card so the ITR JSON can be generated.
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block">
+                        <span className="text-xs font-medium text-slate-700">PAN</span>
+                        <input
+                          required
+                          maxLength={10}
+                          value={taxpayer.pan}
+                          onChange={(e) => setTaxpayer((t) => ({ ...t, pan: e.target.value }))}
+                          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm uppercase shadow-sm"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-medium text-slate-700">Date of birth</span>
+                        <input
+                          required
+                          type="date"
+                          value={taxpayer.dateOfBirth}
+                          onChange={(e) => setTaxpayer((t) => ({ ...t, dateOfBirth: e.target.value }))}
+                          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-medium text-slate-700">First name</span>
+                        <input
+                          value={taxpayer.firstName ?? ''}
+                          onChange={(e) => setTaxpayer((t) => ({ ...t, firstName: e.target.value }))}
+                          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-medium text-slate-700">Surname</span>
+                        <input
+                          required
+                          value={taxpayer.lastName}
+                          onChange={(e) => setTaxpayer((t) => ({ ...t, lastName: e.target.value }))}
+                          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        type="submit"
+                        disabled={busyId === r.id}
+                        className="rounded-md bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                      >
+                        {busyId === r.id ? 'Submitting…' : 'Submit to the e-filing portal'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEfilingFormFor(undefined)}
+                        className="rounded-md border border-slate-300 px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

@@ -7,6 +7,8 @@ export interface TaxReturnRecord {
   label: string | null;
   input_json: string;
   result_json: string;
+  reconciliation_issues_json: string | null;
+  effective_config_json: string | null;
   efiling_status: string | null;
   efiling_ack_number: string | null;
   efiling_provider: string | null;
@@ -21,14 +23,26 @@ export function createTaxReturn(
   label: string | undefined,
   input: unknown,
   result: unknown,
+  reconciliationIssues?: unknown,
+  effectiveConfig?: unknown,
 ): TaxReturnRecord {
   const db = getDb();
   const info = db
     .prepare(
-      `INSERT INTO tax_returns (user_id, assessment_year, label, input_json, result_json)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO tax_returns (
+         user_id, assessment_year, label, input_json, result_json,
+         reconciliation_issues_json, effective_config_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(userId, assessmentYear, label ?? null, JSON.stringify(input), JSON.stringify(result));
+    .run(
+      userId,
+      assessmentYear,
+      label ?? null,
+      JSON.stringify(input),
+      JSON.stringify(result),
+      reconciliationIssues ? JSON.stringify(reconciliationIssues) : null,
+      effectiveConfig ? JSON.stringify(effectiveConfig) : null,
+    );
   return getTaxReturnById(Number(info.lastInsertRowid)) as TaxReturnRecord;
 }
 

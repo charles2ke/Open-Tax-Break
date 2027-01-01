@@ -25,6 +25,10 @@ export interface SalaryIncomeInput {
   specialAllowance: number;
   /** Any other taxable components of salary not covered above. */
   otherTaxableAllowances?: number;
+  /** Value of perquisites under Section 17(2), excluding any ESOP/RSU value already entered separately. */
+  perquisites?: number;
+  /** Amounts under Section 17(3), such as termination or non-compete payments. */
+  profitsInLieu?: number;
 }
 
 export interface HousePropertyInput {
@@ -72,6 +76,104 @@ export interface CapitalGainsInput {
   otherSTCG?: number;
   /** Section 112 - LTCG on other assets (debt funds, property, unlisted shares, etc). */
   otherLTCG?: number;
+  /** Short-term capital loss of the year, set off against any capital gain. */
+  shortTermLoss?: number;
+  /** Long-term capital loss of the year, set off against long-term gains only. */
+  longTermLoss?: number;
+}
+
+/** Whether the return is for an individual or a Hindu Undivided Family. */
+export type TaxpayerType = 'individual' | 'huf';
+
+/** Residential status under Section 6; `rnor` is resident but not ordinarily resident. */
+export type ResidencyStatus = 'resident' | 'rnor' | 'nonResident';
+
+/** Presumptive scheme: 44AD for businesses, 44ADA for specified professions. */
+export type PresumptiveScheme = '44AD' | '44ADA';
+
+/** Profits from business, profession and trading. Losses are entered as negative amounts. */
+export interface BusinessIncomeInput {
+  presumptive?: {
+    scheme: PresumptiveScheme;
+    /** Turnover or receipts through banking or online channels. */
+    digitalReceipts?: number;
+    /** Turnover or receipts in cash. */
+    cashReceipts?: number;
+  };
+  /** Net profit or loss from a business or profession with regular books. */
+  regularProfitOrLoss?: number;
+  /** Net profit or loss from futures and options (non-speculative business income). */
+  fnoProfitOrLoss?: number;
+  /** Net profit or loss from intraday equity trades (speculative business income). */
+  intradayProfitOrLoss?: number;
+  /** Trading occurred even if offsetting F&O or intraday trades leave no net profit or loss. */
+  hasTradingActivity?: boolean;
+}
+
+/** Crypto and other virtual digital assets, taxed under Section 115BBH. */
+export interface VdaInput {
+  /** Total gains of the transfers sold at a profit (sale value less cost of acquisition). */
+  gains?: number;
+  /** Total losses of the transfers sold at a loss; reported only, never set off. */
+  losses?: number;
+  /** Total sale consideration, used to check the 1% TDS under Section 194S. */
+  saleConsideration?: number;
+  /** TDS deducted under Section 194S. Include it in `taxAlreadyPaid` as well. */
+  tdsDeducted?: number;
+}
+
+export type LossKind =
+  | 'business'
+  | 'speculative'
+  | 'shortTermCapital'
+  | 'longTermCapital'
+  | 'houseProperty';
+
+/** A loss and the financial year it was incurred in, e.g. `FY2023-24`. */
+export interface LossEntry {
+  incurredIn: string;
+  kind: LossKind;
+  amount: number;
+}
+
+export type ForeignIncomeHead = 'salary' | 'interest' | 'dividend' | 'other';
+
+/** Foreign-source income for Schedule FSI, in rupees. */
+export interface ForeignIncomeEntry {
+  country: string;
+  head: ForeignIncomeHead;
+  amount: number;
+  /** Tax paid abroad on this income, eligible for foreign tax credit. */
+  taxPaid?: number;
+}
+
+export type ForeignAssetKind = 'bank' | 'equity' | 'esopRsu' | 'property' | 'other';
+
+/** Foreign asset for Schedule FA, in rupees. Reported only; it does not change the tax. */
+export interface ForeignAssetEntry {
+  country: string;
+  kind: ForeignAssetKind;
+  description: string;
+  peakValue?: number;
+  closingValue?: number;
+}
+
+/** Employer share awards. */
+export type EsopShareGainSource = 'indianListed' | 'indianUnlisted' | 'foreign';
+
+export interface EsopRsuInput {
+  /** Value taxed as a salary perquisite on exercise or vesting. */
+  perquisiteValue?: number;
+  /**
+   * Whether the gains below are from Indian listed shares, Indian unlisted shares, or foreign
+   * shares. Listed-share gains use the equity capital-gains fields; if omitted, gains are
+   * conservatively treated as Indian unlisted shares for non-residents and RNORs.
+   */
+  gainSource?: EsopShareGainSource;
+  /** Short-term gain on employer shares; Indian listed shares use the equity STCG rate. */
+  shortTermGain?: number;
+  /** Long-term gain on employer shares; Indian listed shares use the equity LTCG rate. */
+  longTermGain?: number;
 }
 
 export interface TaxCalculationInput {
@@ -82,6 +184,17 @@ export interface TaxCalculationInput {
   otherIncome?: OtherIncomeInput;
   deductions?: DeductionsInput;
   capitalGains?: CapitalGainsInput;
+  /** Defaults to `individual`. */
+  taxpayerType?: TaxpayerType;
+  /** Defaults to `resident`. */
+  residency?: ResidencyStatus;
+  businessIncome?: BusinessIncomeInput;
+  vda?: VdaInput;
+  /** Losses of earlier years available for set-off. */
+  broughtForwardLosses?: LossEntry[];
+  foreignIncome?: ForeignIncomeEntry[];
+  foreignAssets?: ForeignAssetEntry[];
+  esopRsu?: EsopRsuInput;
   /** Additional income sources used only for ITR form recommendation, not tax calculation. */
   otherIncomeSources?: ItrRecommenderInput;
   /** Tax already paid via TDS/TCS/self-assessment, used for advance tax computation. */
@@ -142,6 +255,37 @@ export type UsState =
   | 'WI'
   | 'WY';
 
+/** US localities with their own income tax: major cities and every Maryland county. */
+export type UsLocality =
+  | 'NY-NYC'
+  | 'NY-YONKERS'
+  | 'PA-PHILADELPHIA'
+  | 'MI-DETROIT'
+  | 'MD-ALLEGANY'
+  | 'MD-ANNE-ARUNDEL'
+  | 'MD-BALTIMORE-CITY'
+  | 'MD-BALTIMORE'
+  | 'MD-CALVERT'
+  | 'MD-CAROLINE'
+  | 'MD-CARROLL'
+  | 'MD-CECIL'
+  | 'MD-CHARLES'
+  | 'MD-DORCHESTER'
+  | 'MD-FREDERICK'
+  | 'MD-GARRETT'
+  | 'MD-HARFORD'
+  | 'MD-HOWARD'
+  | 'MD-KENT'
+  | 'MD-MONTGOMERY'
+  | 'MD-PRINCE-GEORGES'
+  | 'MD-QUEEN-ANNES'
+  | 'MD-SOMERSET'
+  | 'MD-ST-MARYS'
+  | 'MD-TALBOT'
+  | 'MD-WASHINGTON'
+  | 'MD-WICOMICO'
+  | 'MD-WORCESTER';
+
 type InternationalTaxCalculationBase = {
   /**
    * Annual gross income in the country's local currency. For Ireland this is the basic salary
@@ -198,6 +342,15 @@ export type IrelandTaxCalculationInput = InternationalTaxCalculationBase & {
   medicalExpenses?: number;
   /** Rent paid on a principal private residence, relieved at 20% up to the rent tax credit cap. */
   rentPaid?: number;
+  /**
+   * Whether you hold a full medical card. The reduced USC rates apply when total income is EUR
+   * 60,000 or less.
+   */
+  medicalCard?: boolean;
+  /** Whether the taxpayer is aged 70 or over. This exempts employee PRSI and also qualifies for reduced USC when income is EUR 60,000 or less. */
+  aged70OrOver?: boolean;
+  /** Legacy reduced-USC flag retained for API compatibility. */
+  reducedUsc?: boolean;
   state?: never;
 };
 
@@ -254,7 +407,10 @@ export type UkStudentLoanPlan =
   | 'plan5'
   | 'postgraduate';
 
-/** Detailed UK (England, Wales and Northern Ireland) inputs. Only `annualIncome` is required. */
+/** Your side of a Marriage Allowance claim. */
+export type UkMarriageAllowance = 'none' | 'transfer' | 'receive';
+
+/** Detailed UK inputs. Only `annualIncome` is required. */
 export type UkTaxCalculationInput = InternationalTaxCalculationBase & {
   country: 'uk';
   /** Bonus or commission paid through payroll during the tax year. */
@@ -275,6 +431,12 @@ export type UkTaxCalculationInput = InternationalTaxCalculationBase & {
   giftAidDonations?: number;
   /** Student loan plan repaid through payroll. Defaults to `none`. */
   studentLoanPlan?: UkStudentLoanPlan;
+  /** Whether you live in Scotland, so the Scottish rates apply to your non-savings income. */
+  scottishTaxpayer?: boolean;
+  /** Whether you transfer GBP 1,260 of allowance to, or receive it from, your spouse. */
+  marriageAllowance?: UkMarriageAllowance;
+  /** Pay voluntary Class 2 contributions when profits are below the small profits threshold. */
+  voluntaryClass2?: boolean;
   state?: never;
 };
 
@@ -319,7 +481,22 @@ export type UsTaxCalculationInput = InternationalTaxCalculationBase & {
    * Omit for a federal-only estimate.
    */
   state?: UsState;
+  /** City or county of residence that levies its own income tax; must be in `state`. */
+  locality?: UsLocality;
+  /**
+   * Tax base for a custom local income tax rate. Defaults to `stateTaxableIncome`, which includes
+   * taxable investment income and falls back to gross income when no state is selected.
+   */
+  localTaxBase?: UsLocalTaxBaseKind;
+  /**
+   * Local income tax rate in percent, for a locality that is not listed. Applied to `localTaxBase`
+   * (state taxable income, or gross income when no state is chosen) and ignored when `locality` is set.
+   */
+  localTaxRate?: number;
 };
+
+/** Income or state-tax base used to estimate a custom flat local income tax. */
+export type UsLocalTaxBaseKind = 'stateTaxableIncome' | 'earnedIncome' | 'grossIncome' | 'stateTax';
 
 /** Age band on 31 December that sets the Singapore earned income relief. */
 export type SingaporeAgeBand = 'below55' | '55to59' | '60plus';
@@ -410,8 +587,12 @@ export interface IrelandTaxBreakdown {
   standardRateCutOff: number;
   /** Universal Social Charge on gross income (no pension relief applies). */
   universalSocialCharge: number;
-  /** Class A employee PRSI. */
+  /** Whether the reduced USC rates were applied. */
+  reducedUscApplied: boolean;
+  /** Class A employee PRSI after the tapered credit. */
   prsi: number;
+  /** Tapered PRSI credit already deducted from `prsi` (weekly earnings of EUR 352.01 to EUR 424). */
+  prsiCredit: number;
   /** Chargeable gain on shares sold, after allowable costs and losses forward. */
   capitalGain: number;
   /** Chargeable gain after the annual personal CGT exemption. */
@@ -495,14 +676,22 @@ export interface UkTaxBreakdown {
   dividendAllowance: number;
   /** Upper limit of the basic rate band after any Gift Aid extension. */
   basicRateLimit: number;
-  /** Tax on non-savings income at 20%/40%/45%. */
+  /** Whether the Scottish rates were applied to non-savings income. */
+  scottishTaxpayer: boolean;
+  /** Tax on non-savings income at 20%/40%/45%, or at the Scottish rates. */
   nonSavingsTax: number;
   /** Tax on savings interest above the 0% bands. */
   savingsTax: number;
   /** Tax on dividends above the dividend allowance. */
   dividendTax: number;
+  /** Marriage Allowance tax reduction received (20% of GBP 1,260), after the eligibility checks. */
+  marriageAllowanceReduction: number;
   /** Class 1 employee National Insurance on salary and bonus. */
   nationalInsurance: number;
+  /** Class 4 National Insurance on self-employment profit. */
+  class4NationalInsurance: number;
+  /** Voluntary Class 2 National Insurance, only when chosen and profits are below the threshold. */
+  class2NationalInsurance: number;
   /** Student loan (and postgraduate loan) repayments deducted through payroll. */
   studentLoanRepayment: number;
   /** Total income less income tax, National Insurance and student loan repayments. */
@@ -629,6 +818,8 @@ export type InternationalTaxResult =
         stateTax?: number;
         /** Income subject to state income tax after the state deduction/exemption. */
         stateTaxableIncome?: number;
+        /** Estimated city or county income tax. */
+        localTax?: number;
         us: UsTaxBreakdown;
       });
 
@@ -736,6 +927,53 @@ export interface CapitalGainsBreakdown {
   totalCapitalGainsIncome: number;
 }
 
+export interface BusinessIncomeBreakdown {
+  presumptiveIncome: number;
+  regularProfitOrLoss: number;
+  fnoProfitOrLoss: number;
+  /** Presumptive, regular and F&O income before any set-off; negative for a loss. */
+  nonSpeculativeTotal: number;
+  /** Intraday income before any set-off; negative for a loss. */
+  speculativeTotal: number;
+}
+
+export interface VdaBreakdown {
+  taxableGains: number;
+  /** Losses that the law does not allow to be set off or carried forward. */
+  disallowedLosses: number;
+  /** Tax at 30% before cess. */
+  tax: number;
+  /** 1% of the sale consideration. */
+  expectedTds: number;
+  tdsDeducted: number;
+  /** TDS deducted less expected TDS; 0 when they agree within a rupee. */
+  tdsDifference: number;
+}
+
+export interface LossSetOffEntry {
+  kind: LossKind;
+  incurredIn: string;
+  /** Head of income the loss reduced, e.g. `otherSources` or `equitySTCG`. */
+  against: string;
+  amount: number;
+}
+
+export interface LossSetOffBreakdown {
+  currentYear: LossSetOffEntry[];
+  broughtForward: LossSetOffEntry[];
+  /** Losses available for later years if the return is filed by the due date. */
+  carryForward: LossEntry[];
+  /** Brought-forward losses that can no longer be used after this year. */
+  expired: LossEntry[];
+}
+
+export interface ForeignIncomeBreakdown {
+  /** Foreign income included in India before set-off and deductions; 0 for non-residents and RNOR. */
+  taxableForeignIncome: number;
+  /** Estimated credit on foreign income remaining after set-off and deductions. */
+  foreignTaxCredit: number;
+}
+
 export interface TaxBreakdown {
   regime: Regime;
   grossTotalIncome: number;
@@ -747,9 +985,11 @@ export interface TaxBreakdown {
   taxAfterRebate: number;
   surcharge: number;
   marginalRelief: number;
+  /** Health and education cess on all of the tax, including capital gains and crypto tax. */
   cess: number;
   capitalGains: CapitalGainsBreakdown;
   totalTaxLiability: number;
+  /** Liability divided by ordinary gross income plus outside-slab capital gains and VDA income. */
   effectiveTaxRate: number;
   /**
    * Salary income after the Section 10(13A) HRA exemption (old regime only), before both the
@@ -758,6 +998,15 @@ export interface TaxBreakdown {
   taxableSalaryIncome: number;
   /** HRA exempt under Section 10(13A); always 0 under the new regime. */
   hraExemption: number;
+  // The fields below are missing from returns saved before they were introduced.
+  /** House-property income or loss before inter-head loss set-off. */
+  housePropertyIncomeBeforeSetOff?: number;
+  /** Business and trading income included in `grossTotalIncome` after set-off. */
+  businessIncomeAfterSetOff?: number;
+  business?: BusinessIncomeBreakdown;
+  vda?: VdaBreakdown;
+  losses?: LossSetOffBreakdown;
+  foreign?: ForeignIncomeBreakdown;
 }
 
 export interface RegimeComparisonResult {
@@ -795,12 +1044,16 @@ export interface ItrRecommenderInput {
   hasMultipleHouseProperties?: boolean;
   hasCapitalGains?: boolean;
   hasBusinessOrProfessionIncome?: boolean;
+  /** Whether a non-speculative or speculative business loss remains after set-off and expiry. */
+  hasBusinessLossesToCarryForward?: boolean;
   isPresumptiveTaxationScheme?: boolean;
   hasForeignAssetsOrIncome?: boolean;
   isCompanyDirector?: boolean;
   hasUnlistedEquityShares?: boolean;
   totalIncome?: number;
   isResidentIndividual?: boolean;
+  isHuf?: boolean;
+  hasLossesToCarryForward?: boolean;
 }
 
 export interface ItrRecommendation {

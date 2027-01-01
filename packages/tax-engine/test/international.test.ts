@@ -20,10 +20,10 @@ describe('calculateInternationalTax', () => {
       annualIncome: 100000,
       state: 'CA',
     });
-    // California: 100,000 - 5,706 standard deduction = 94,294 taxable.
-    expect(result.stateTaxableIncome).toBe(94294);
-    expect(result.stateTax).toBeCloseTo(5311.7, 2);
-    expect(result.totalTaxLiability).toBeCloseTo(20820 + 5311.7, 2);
+    // California: 100,000 - 5,900 standard deduction = 94,100 taxable.
+    expect(result.stateTaxableIncome).toBe(94100);
+    expect(result.stateTax).toBeCloseTo(5068.86, 2);
+    expect(result.totalTaxLiability).toBeCloseTo(20820 + 5068.86, 2);
     expect(result.effectiveTaxRate).toBeCloseTo(result.totalTaxLiability / 1000, 6);
   });
 

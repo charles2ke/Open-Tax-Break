@@ -1,5 +1,6 @@
 import type {
   AdvanceTaxResult,
+  AssessmentYearConfig,
   CountryTaxComparisonInput,
   CountryTaxComparisonResult,
   Form26ASSummary,
@@ -8,6 +9,7 @@ import type {
   InternationalTaxResult,
   ItrRecommendation,
   ItrRecommenderInput,
+  PreFilingIssue,
   RegimeComparisonResult,
   TaxCalculationInput,
 } from '@tax-break/tax-engine';
@@ -16,22 +18,25 @@ import {
   calculateInternationalTax,
   compareCountryTaxes as compareCountryTaxesLocally,
   compareRegimes,
+  getConfig,
   recommendItrForm,
 } from '@tax-break/tax-engine';
 
 export class ApiError extends Error {
   status?: number;
+  code?: string;
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
 async function parseJsonOrThrow<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: response.statusText }));
-    throw new ApiError(body.error ?? 'Request failed', response.status);
+    throw new ApiError(body.error ?? 'Request failed', response.status, body.code);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
@@ -68,21 +73,46 @@ function calculateLocally(
 
 export async function calculateTax(
   input: TaxCalculationInput | InternationalTaxCalculationInput,
-): Promise<RegimeComparisonResult | InternationalTaxResult> {
+): Promise<{
+  result: RegimeComparisonResult | InternationalTaxResult;
+  effectiveConfig?: AssessmentYearConfig;
+}> {
   if (import.meta.env.VITE_CALCULATION_MODE === 'local') {
-    return calculateLocally(input);
+    const result = calculateLocally(input);
+    return {
+      result,
+      effectiveConfig:
+        'assessmentYear' in input && !('country' in input)
+          ? getConfig(input.assessmentYear)
+          : undefined,
+    };
   }
 
   try {
-    return await request<RegimeComparisonResult | InternationalTaxResult>('/api/calculate', {
+    type ServerResponse = (RegimeComparisonResult | InternationalTaxResult) & {
+      effectiveConfig?: AssessmentYearConfig;
+    };
+    const response = await request<ServerResponse>('/api/calculate', {
       method: 'POST',
       body: JSON.stringify(input),
     });
+    const { effectiveConfig, ...result } = response;
+    return {
+      result: result as RegimeComparisonResult | InternationalTaxResult,
+      effectiveConfig,
+    };
   } catch (error) {
     if (!(error instanceof ApiError) || error.status === 404) {
       // Network error (e.g. offline or static hosting without a backend) or a
-      // missing /api/calculate route both fall back to local calculation.
-      return calculateLocally(input);
+      // missing /api/calculate route both fall back to local calculation. The server
+      // override is unavailable in these paths, while local bundled rules are known exactly.
+      return {
+        result: calculateLocally(input),
+        effectiveConfig:
+          'assessmentYear' in input && !('country' in input)
+            ? getConfig(input.assessmentYear)
+            : undefined,
+      };
     }
     throw error;
   }
@@ -92,20 +122,31 @@ export async function calculateAdvanceTax(
   totalTaxLiability: number,
   taxAlreadyPaid: number,
   assessmentYear: AssessmentYear,
+  isPresumptive = false,
 ): Promise<AdvanceTaxResult> {
   if (import.meta.env.VITE_CALCULATION_MODE === 'local') {
-    return calculateAdvanceTaxLocally(totalTaxLiability, taxAlreadyPaid, assessmentYear);
+    return calculateAdvanceTaxLocally(
+      totalTaxLiability,
+      taxAlreadyPaid,
+      assessmentYear,
+      isPresumptive,
+    );
   }
 
   try {
     return await request<AdvanceTaxResult>('/api/advance-tax', {
       method: 'POST',
-      body: JSON.stringify({ totalTaxLiability, taxAlreadyPaid, assessmentYear }),
+      body: JSON.stringify({ totalTaxLiability, taxAlreadyPaid, assessmentYear, isPresumptive }),
     });
   } catch (error) {
     if (!(error instanceof ApiError) || error.status === 404) {
       // Offline or static hosting without a backend: compute in the browser instead.
-      return calculateAdvanceTaxLocally(totalTaxLiability, taxAlreadyPaid, assessmentYear);
+      return calculateAdvanceTaxLocally(
+      totalTaxLiability,
+      taxAlreadyPaid,
+      assessmentYear,
+      isPresumptive,
+    );
     }
     throw error;
   }
@@ -161,6 +202,8 @@ export interface AuthUser {
   id: number;
   email: string;
   role: 'user' | 'admin';
+  emailVerified: boolean;
+  mfaEnabled: boolean;
 }
 
 export async function signup(email: string, password: string): Promise<AuthUser> {
@@ -171,12 +214,58 @@ export async function signup(email: string, password: string): Promise<AuthUser>
   return user;
 }
 
-export async function login(email: string, password: string): Promise<AuthUser> {
-  const { user } = await request<{ user: AuthUser }>('/api/auth/login', {
+/** Returns undefined when the account also needs a two-step code, sent with `verifyMfa`. */
+export async function login(email: string, password: string): Promise<AuthUser | undefined> {
+  const { user } = await request<{ user?: AuthUser; mfaRequired?: boolean }>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });
   return user;
+}
+
+function postAuth<T>(path: string, body: Record<string, string> = {}): Promise<T> {
+  return request<T>(`/api/auth/${path}`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+/** Finishes a sign-in with an authenticator or recovery code. */
+export async function verifyMfa(code: string): Promise<AuthUser> {
+  return (await postAuth<{ user: AuthUser }>('mfa/verify', { code })).user;
+}
+
+export function setupMfa(
+  password: string,
+): Promise<{ secret: string; otpauthUri: string; challenge: string }> {
+  return postAuth('mfa/setup', { password });
+}
+
+export function enableMfa(
+  code: string,
+  password: string,
+  challenge: string,
+): Promise<{ user: AuthUser; recoveryCodes: string[] }> {
+  return postAuth('mfa/enable', { code, password, challenge });
+}
+
+export async function disableMfa(code: string): Promise<AuthUser> {
+  return (await postAuth<{ user: AuthUser }>('mfa/disable', { code })).user;
+}
+
+export async function verifyEmail(token: string, password?: string): Promise<string> {
+  return (await postAuth<{ message: string }>(
+    'verify-email', password === undefined ? { token } : { token, password },
+  )).message;
+}
+
+export async function resendVerification(): Promise<string> {
+  return (await postAuth<{ message: string }>('resend-verification')).message;
+}
+
+export async function forgotPassword(email: string): Promise<string> {
+  return (await postAuth<{ message: string }>('forgot-password', { email })).message;
+}
+
+export async function resetPassword(token: string, password: string): Promise<string> {
+  return (await postAuth<{ message: string }>('reset-password', { token, password })).message;
 }
 
 export async function logout(): Promise<void> {
@@ -200,6 +289,8 @@ export interface SavedTaxReturn {
   label: string | null;
   input: TaxCalculationInput;
   result: RegimeComparisonResult;
+  reconciliationIssues?: PreFilingIssue[];
+  effectiveConfig?: AssessmentYearConfig;
   efilingStatus: string | null;
   efilingAckNumber: string | null;
   efilingProvider?: string | null;
@@ -213,10 +304,19 @@ export async function saveTaxReturn(
   label: string | undefined,
   input: TaxCalculationInput,
   result: RegimeComparisonResult,
+  reconciliationIssues?: PreFilingIssue[],
+  effectiveConfig?: AssessmentYearConfig,
 ): Promise<SavedTaxReturn> {
   return request('/api/tax-returns', {
     method: 'POST',
-    body: JSON.stringify({ assessmentYear, label, input, result }),
+    body: JSON.stringify({
+      assessmentYear,
+      label,
+      input,
+      result,
+      reconciliationIssues,
+      effectiveConfig,
+    }),
   });
 }
 
@@ -304,10 +404,12 @@ export async function getIntegrationStatus(): Promise<IntegrationStatus | undefi
 export async function fetchForm26AS(
   assessmentYear: string,
   pan: string,
+  signal?: AbortSignal,
 ): Promise<Form26ASSummary> {
   const { summary } = await request<{ summary: Form26ASSummary }>('/api/integrations/form-26as', {
     method: 'POST',
     body: JSON.stringify({ assessmentYear, pan }),
+    signal,
   });
   return summary;
 }

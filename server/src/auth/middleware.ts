@@ -17,7 +17,7 @@ export function attachUser(req: Request, _res: Response, next: NextFunction): vo
   try {
     const payload = verifyAuthToken(token);
     const user = findUserById(payload.userId);
-    if (user) {
+    if (user && (payload.tokenVersion ?? 0) === user.token_version) {
       req.user = toPublicUser(user);
     }
   } catch {

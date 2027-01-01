@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calculateDeductions } from '../src/calculators/deductions';
+import { calculateTaxForRegime } from '../src/calculators/regime';
+import { planContributions } from '../src/calculators/whatIf';
 import { getConfig } from '../src/config';
 
 describe('calculateDeductions', () => {
@@ -44,6 +46,33 @@ describe('calculateDeductions', () => {
     );
     // self/family capped at 25000 (not senior), parents capped at 50000 (senior)
     expect(result.section80D).toBe(75000);
+  });
+
+  it('applies a single HUF 80D cap to both premium fields', () => {
+    const input = {
+      assessmentYear: 'FY2024-25' as const,
+      ageCategory: 'below60' as const,
+      taxpayerType: 'huf' as const,
+      otherIncome: { otherIncome: 1000000 },
+      deductions: { section80D: { selfAndFamilyPremium: 25000, parentsPremium: 25000 } },
+    };
+    expect(calculateTaxForRegime(input, 'old').deductionsBreakdown.section80D).toBe(25000);
+    expect(calculateTaxForRegime(input, 'new').deductionsBreakdown.section80D).toBe(0);
+    for (const seniorField of ['selfSenior', 'parentsSenior'] as const) {
+      const senior = {
+        ...input,
+        deductions: {
+          section80D: { ...input.deductions.section80D, [seniorField]: true },
+        },
+      };
+      expect(calculateTaxForRegime(senior, 'old').deductionsBreakdown.section80D).toBe(50000);
+    }
+    expect(planContributions(input).options.find((option) => option.id === 'section80D')).toBeUndefined();
+    const partial = {
+      ...input,
+      deductions: { section80D: { selfAndFamilyPremium: 5000, parentsPremium: 10000, parentsSenior: true } },
+    };
+    expect(planContributions(partial).options.find((option) => option.id === 'section80D')?.remaining).toBe(35000);
   });
 
   it('caps section 80CCD(1B) NPS deduction at 50,000', () => {

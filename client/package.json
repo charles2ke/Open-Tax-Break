@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@tax-break/tax-engine": "*",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "recharts": "^3.10.1"

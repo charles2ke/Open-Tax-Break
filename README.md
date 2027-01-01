@@ -29,11 +29,15 @@ available on the demo.
 
 ### Income and deduction form
 
-![Tax form showing the country cards, a step progress bar with six clickable steps, and the salary fields with example values, help text and Back/Next navigation](docs/screenshots/tax-form.png)
+![Tax form showing the country cards, a step progress bar with ten clickable steps, and the salary fields with example values, help text and Back/Next navigation](docs/screenshots/tax-form.png)
 
 ### Form 26AS import (India)
 
 ![Basic info step with the "Have your Form 26AS?" upload panel showing the imported salary, interest, dividend and TDS amounts](docs/screenshots/form26as-import.png)
+
+### AIS and Form 16 import with mismatch warnings (India)
+
+![Form 16 and AIS panels listing the amounts read from two synthetic sample files, followed by a "Statement check" panel warning about unreported securities sales and a missing TDS credit](docs/screenshots/statement-check.png)
 
 ### Old vs New regime comparison
 
@@ -74,7 +78,38 @@ available on the demo.
   an example value and plain-language help, and you can calculate at any point.
 - Uploading the Form 26AS text/CSV export (India) to pre-fill salary, interest, dividend and other
   income together with the TDS and challan payments already made. The file is parsed in the
-  browser and never leaves your device.
+  browser and never leaves your device. Existing VDA sale value and TDS entries are preserved;
+  the statement check reports material differences, including 194S TDS even when total tax paid
+  agrees.
+- Importing Form 16 (the PDF with Part B, including password-protected files, or its text) and the
+  AIS/TIS (CSV, or the JSON opened in the portal's AIS Utility), also read only in the browser. They
+  fill empty fields, and a statement check lists every difference between what you entered and what
+  Form 16, Form 26AS and the AIS report. Scanned PDFs and the encrypted AIS JSON cannot be read. The
+  parsers have been tested on synthetic samples, not on real taxpayers' files. AIS rows are never
+  discarded based only on matching details; rows with matching category, source and amount are kept
+  and flagged for review even when their descriptions differ, because those fields do not prove a
+  duplicate.
+- Crypto/VDA gains at 30% (Section 115BBH) with a check of the 1% TDS (Section 194S); F&O, intraday
+  and other business income; presumptive income under Sections 44AD/44ADA; and HUF filing.
+- Setting off losses in the year and from earlier years, with a table of what was used, what
+  is carried forward and what expires. In the old regime, house-property loss is allocated after
+  other current losses and before brought-forward losses, up to ₹2 lakh: salary after standard deduction first,
+  then other sources, business, speculative income, pre-115BBH VDA and capital gains (other STCG,
+  equity STCG, other LTCG, equity LTCG). The rest is carried forward. This fixed allocation is an
+  estimate, not an optimization or a substitute for source-specific tax advice.
+- Residential status (ordinarily resident, RNOR, non-resident), foreign income with a foreign tax
+  credit (Schedule FSI), foreign assets (Schedule FA) and ESOP/RSU income. The estimate leaves
+  out the surcharge on crypto and capital gains tax, so it is too low for very high incomes.
+  Where source-specific allocations are not supplied, the estimate proportionally attributes
+  losses within each income head, the salary standard deduction across salary sources, and other
+  Chapter VI-A deductions across remaining ordinary income. Actual source allocations and treaty
+  rules may differ.
+- Checks before you file: deduction limits, the regime choice, statement mismatches and missing
+  schedules.
+- Planning: tax saved by each remaining deduction, a marginal-rate chart, and a pension what-if for
+  Ireland, the Netherlands, the UK and the US.
+- Advance tax reminders as a calendar (`.ics`) file, a printable summary for your accountant, and a
+  comparison of your saved returns across years. Reminders are not sent by email.
 - Assessment Year selection covering the current and previous five financial years (FY 2021-22 to
   FY 2026-27), with slab rates, standard deduction, Section 87A rebate, surcharge and capital gains
   rates for each year encoded as versioned config objects so future years can be added easily.
@@ -84,6 +119,8 @@ available on the demo.
 - Income from house property (self-occupied / let-out) with home loan interest deduction.
 - Income from other sources (interest, dividends).
 - Deductions: Section 80C, 80D, 80CCD(1B), 80TTA/80TTB, 80E, 80G.
+- Effective tax rate uses ordinary income after loss set-off plus special-rate capital gains and
+  VDA income as its denominator, before deductions; the slab tax base is unchanged.
 - Section 87A rebate (including marginal relief above the New Regime rebate limit from
   FY 2023-24), surcharge with marginal relief, and 4% health & education cess.
 - Side-by-side Old vs New regime comparison with a recommendation and savings amount.
@@ -94,8 +131,10 @@ available on the demo.
   and personal/employee tax credits, medical expenses relief, the rent tax credit, Universal Social
   Charge, Class A employee PRSI (4.2375% blended for 2026), and capital gains tax at 31% (the rate
   for disposals from 7 October 2026) after the EUR 1,270 annual exemption
-  and losses forward. The PRSI tapered credit for low weekly earnings and reduced USC rates for
-  medical card holders are not applied.
+  and losses forward. The tapered PRSI credit for weekly pay of EUR 352.01 to 424 (assuming even pay
+  over the year) and the reduced USC rates for full medical card holders and people aged 70 or over
+  are applied. People aged 70 or over have no employee PRSI; younger full medical card holders
+  remain liable for employee PRSI.
 - A detailed 2026 Netherlands estimate for a resident below the AOW age covering Box 1 salary,
   holiday allowance (vakantiegeld), bonus and taxable benefits, the 30% ruling (30% of employment
   income up to the EUR 262,000 norm), deductible pension contributions, the owner-occupied home
@@ -106,13 +145,13 @@ available on the demo.
   (algemene heffingskorting) and labour tax credit (arbeidskorting). The Netherlands levies no
   provincial or municipal income tax; income-dependent healthcare contributions and allowances
   (toeslagen) are not included.
-- A detailed 2026/27 UK estimate for a resident of England, Wales or Northern Ireland covering
+- A detailed 2026/27 UK estimate, with the Scottish rates for Scottish taxpayers, covering
   salary, bonus and P11D benefits, self-employment and rental profit, savings interest and
   dividends stacked in the statutory order with the starting rate for savings, the personal
   savings allowance and the GBP 500 dividend allowance, the personal allowance taper above
-  GBP 100,000, pension and Gift Aid relief that widen the rate bands, Class 1 employee National
-  Insurance, and student loan (Plan 1/2/4/5) and postgraduate loan repayments. Scottish rates,
-  Class 2/4 National Insurance and the marriage allowance are not applied.
+  GBP 100,000, pension and Gift Aid relief that widen the rate bands, the Marriage Allowance,
+  Class 1 employee, Class 4 self-employed and voluntary Class 2 National Insurance, and student loan
+  (Plan 1/2/4/5) and postgraduate loan repayments.
 - A detailed 2026 US federal estimate covering all four filing statuses, wages, bonus, self-employment
   profit and other income, interest, ordinary and qualified dividends and short/long-term capital
   gains, above-the-line adjustments (traditional 401(k)/IRA, HSA, student loan interest, half of
@@ -120,7 +159,13 @@ available on the demo.
   qualified dividends and long-term gains, the child tax credit and credit for other dependents,
   Social Security/Medicare and self-employment taxes, the 0.9% additional Medicare tax, and the
   3.8% net investment income tax. State income tax is added for the selected state of residence
-  (all 50 states plus DC) using 2025 single-filer brackets; local/city/county income taxes are excluded.
+  (all 50 states plus DC) using 2026 brackets for your filing status, applied to gross income less
+  the state's deduction and exemption. Local income tax is built in for New York City, Yonkers,
+  Philadelphia, Detroit and Maryland's counties and Baltimore; elsewhere you can enter your local
+  rate and select its base (state taxable income, wages and self-employment income, gross income, or
+  state income tax). State taxable income includes taxable investment income; without a selected
+  state, it uses gross income. Most state credits and special rules are left out. A few states'
+  figures are preliminary or approximate; the form notes this for the state you pick.
 - A detailed Singapore estimate for Year of Assessment 2026 covering salary, bonus, director's
   fees, taxable benefits, rental and other income, employment expenses, the 250% deduction for
   approved donations, earned income relief by age band, CPF, CPF cash top-up and SRS reliefs,
@@ -138,7 +183,9 @@ available on the demo.
   with the converted salary filled in, and every results page links to the comparison with that
   estimate's salary filled in; the US state carries over in both directions.
 - Capital gains tax (equity/other STCG and LTCG, Sections 111A/112/112A) at the rates applicable to
-  the selected year, factored into the regime comparison.
+  the selected year, factored into the regime comparison. The resident basic-exemption adjustment
+  is applied separately from the Section 87A rebate and the Section 112A annual threshold; the
+  estimate allocates any available adjustment to higher-rate gains first.
 - Advance tax installment schedule (15%/45%/75%/100% due-date breakdown) with an estimate of
   interest under Sections 234B/234C for underpayment.
 - Rules-based ITR form recommender (ITR-1 through ITR-4) based on declared income sources.
@@ -147,14 +194,20 @@ available on the demo.
 - Exporting a saved calculation as PDF or Excel (XLSX).
 - A simulated e-filing submission flow for saved returns, upgradeable to a real ERI/GSP partner
   without code changes (see [E-filing integration](#e-filing-integration)).
-- Importing a broker capital gains statement (Indian tradewise realised P&L CSV, or a US Form
-  1099-B CSV) to fill in the capital gains fields, parsed entirely in your browser.
+- Importing a broker statement as CSV, read entirely in your browser: Indian tradewise realised P&L,
+  mutual fund gains, F&O P&L and crypto trades, or a US Form 1099-B. The format is detected from the
+  column names through a format registry, so a new layout needs one new entry. These are generic
+  layouts, not tested imports for named brokers. An import updates only the asset classes it covers;
+  imported losses are tracked separately from manual losses, can be replaced by re-importing that
+  class, and are shown separately from the editable manual loss fields.
 - Downloading Form 26AS through the e-filing intermediary when one is configured, instead of
   uploading the file yourself.
 - Showing an international estimate in a second currency using cached European Central Bank
   reference rates.
 - A deep link to the official e-Pay Tax challan for paying your advance tax installment.
 - Optional Google/GitHub sign-in alongside email and password.
+- Email confirmation, password reset by email, and optional two-step verification with an
+  authenticator app and recovery codes (see [Account security](#account-security)).
 - Emailing the PDF export of a saved calculation (see [Integrations](#integrations)).
 - An admin config panel to override slab/deduction configuration per assessment year without a
   redeploy (falls back to the built-in defaults; the first user to sign up becomes an admin).
@@ -210,6 +263,15 @@ server creates a local SQLite database (see `DB_PATH`) with the required tables.
 - `POST /api/calculate` — accepts a full income + deductions payload and returns the tax
   breakdown for both regimes (capital gains included). If an authenticated admin has overridden the
   configuration for the assessment year, the override is used instead of the built-in defaults.
+  For employer-share gains, `esopRsu.gainSource` may be `indianListed`, `indianUnlisted` or
+  `foreign`. Indian listed-share gains use the listed-equity capital-gains fields; listed vesting
+  value does not imply foreign assets or unlisted shares. Legacy payloads without a source remain
+  accepted; their gains are conservatively treated as Indian unlisted shares for non-residents and
+  RNORs. A pre-filing warning asks users to select a source; explicitly selecting `foreign` excludes
+  those gains for non-residents and RNORs.
+  Set `businessIncome.hasTradingActivity` when F&O or intraday trading occurred even if offsetting
+  trades leave a zero net result. Broker imports retain this flag so trading activity still
+  requires ITR-3 rather than being omitted from ITR-1 or ITR-4.
 - `POST /api/compare-countries` — accepts `{ annualIncome, currency, countries?, usState? }` and
   returns the estimated tax and take-home pay on that salary in each country (all six by default),
   ranked by take-home pay. Amounts are converted with the `FX_RATES_PROVIDER` rates, and India uses
@@ -223,6 +285,20 @@ server creates a local SQLite database (see `DB_PATH`) with the required tables.
 - `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` —
   account management. Sessions are tracked via an httpOnly JWT cookie. The very first account
   created is automatically granted the `admin` role.
+- `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`,
+  `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` — email confirmation and
+  password reset with single-use links. Verification accepts `{ "token": "..." }`; outside the
+  original enrollment session it returns HTTP 409 with code `PASSWORD_REQUIRED` without consuming
+  the link. Resubmit with `{ "token": "...", "password": "..." }` to reclaim the account.
+- `POST /api/auth/mfa/setup`, `POST /api/auth/mfa/enable`, `POST /api/auth/mfa/disable`,
+  `POST /api/auth/mfa/verify` — two-step verification. When it is on, `POST /api/auth/login` returns
+  `{ "mfaRequired": true }` and the session starts only after `mfa/verify`. Setup requires
+  `{ "password": "..." }`; enable requires the password again, the setup response's `challenge`,
+  and an authenticator `code`. A challenge expires after ten minutes, is tied to the session
+  that created it, and is invalidated by a new setup or account session revocation.
+  OAuth-only users must first set a password through the emailed password-reset flow, which requires
+  configured email delivery. Without it, they cannot enroll. An OAuth redirect alone is not treated
+  as fresh authentication; provider-based step-up is not implemented.
 - `POST /api/tax-returns`, `GET /api/tax-returns`, `GET /api/tax-returns/:id`,
   `DELETE /api/tax-returns/:id` — save, list, fetch, and delete a calculation against the
   authenticated user's account (requires login).
@@ -262,10 +338,36 @@ See `server/.env.example` for the full list with descriptions. Key variables:
 | `EFILING_PROVIDER`      | `mock` (default) or `eri`. `eri` also needs `ERI_API_BASE_URL`, `ERI_CLIENT_ID`, `ERI_CLIENT_SECRET` (and optionally `ERI_ID` plus the `ERI_*_PATH` overrides). |
 | `FX_RATES_PROVIDER`     | `static` (default, built-in fallback table) or `ecb` (European Central Bank daily rates, cached in SQLite). Override the feed with `FX_RATES_URL`. |
 | `MAIL_PROVIDER`         | `console` (default, logs only) or `http` (posts to `MAIL_API_URL` with `MAIL_API_KEY`, from `MAIL_FROM`). |
+| `MAIL_LOG_BODY`         | Set to `true` to print email text, including links, to the console in development. Ignored in production. |
+| `APP_BASE_URL`          | Public URL of the client, used in confirmation and reset links. Defaults to `OAUTH_SUCCESS_REDIRECT_URL`, then `http://localhost:5173`. |
+| `MFA_ENCRYPTION_KEY`    | At least 32 characters. Encrypts authenticator secrets; two-step verification cannot be turned on without it. If it changes, users can log in only with recovery codes. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Enable Google sign-in. Leave blank to disable.                                   |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Enable GitHub sign-in. Leave blank to disable.                                   |
 | `OAUTH_REDIRECT_BASE_URL` / `OAUTH_SUCCESS_REDIRECT_URL` | Public base URL of the API (used to build the callback URI) and the page users land on after signing in. |
 | `HTTP_TIMEOUT_MS`       | Timeout applied to every outbound integration request (default `10000`).                              |
+
+#### Account security
+
+- Confirmation and reset links need a real mail provider (`MAIL_PROVIDER=http`). With the default
+  `console` provider nothing is sent, and the app says so. For local testing set `MAIL_LOG_BODY=true`
+  and open the links from the server log.
+- An unconfirmed email does not block the app, but when mail is configured it must be confirmed
+  before a saved return can be emailed.
+- Confirming in the original signed-in signup browser preserves its password and two-step setup.
+  A link opened elsewhere, after signing out, or for a pre-upgrade unconfirmed account requires a
+  different new password; it ends all sessions and removes any pre-confirmation two-step setup.
+  Confirmation, password reset and an OAuth reclaim invalidate outstanding account email links.
+  Existing clients must support the `PASSWORD_REQUIRED` response for out-of-session confirmation.
+  Accounts already marked confirmed before this protection cannot be distinguished automatically;
+  investigate suspected pre-existing takeovers and revoke their credentials, sessions and any
+  untrusted two-step factors through an administrator-assisted recovery.
+- A password reset ends every session. It preserves two-step verification for accounts whose email
+  was already confirmed, but clears it for previously unconfirmed accounts to protect the mailbox
+  owner. If a verified user loses both the authenticator and recovery codes, there is no
+  self-service way back in.
+- Two-step verification also applies to Google and GitHub sign-in, for users who turned it on.
+- Signing in with Google or GitHub to a password account whose email was never confirmed removes that
+  account's password, sessions and two-step verification, so nobody can claim an address in advance.
 
 ### Run the frontend client
 
@@ -338,6 +440,11 @@ retrieves the acknowledgement. Set `EFILING_PROVIDER=eri` together with the `ERI
 enable it; the default stays `mock`, so CI, the demo deployment and local development need no
 secrets. The generated ITR JSON is schema-shaped but must be validated against your partner's
 current ITD schema before filing for real.
+The generator includes ESOP/RSU vesting value as salary perquisites, but rejects share-sale gains
+and other income the selected form cannot report rather than silently omitting them.
+HUF returns cannot be exported until separate Karta verification details are supported.
+Older saved returns without the pre-set-off income-head details needed for export must be
+recalculated before generating ITR JSON.
 
 ## Integrations
 
@@ -354,7 +461,7 @@ corresponding controls when they are not.
 | Advance tax payment  | —                               | Deep link to the official e-Pay Tax challan (no payment is handled here)    |
 | Sign-in              | Email + password                 | Google and GitHub OAuth authorization-code flow                             |
 | Email                | Console logging                  | HTTP transactional email provider                                           |
-| Capital gains import | —                               | Broker tradewise CSV and US Form 1099-B CSV, parsed in the browser          |
+| Capital gains import | —                               | Broker, mutual fund, F&O, crypto and US Form 1099-B CSV, parsed in the browser |
 
 Outbound requests get a timeout, one retry on transient failures, and redacted logging; credentials
 are only ever read from environment variables.
@@ -363,5 +470,6 @@ are only ever read from environment variables.
 ## Out of Scope (for now)
 
 Live e-filing without an ERI/GSP agreement (the provider seam and ITR JSON generator are in place,
-but the credentials are a registration process), account-aggregator/Plaid-style bank links, email
-verification/password reset, and multi-factor authentication are not part of this version.
+but the credentials are a registration process), fetching Form 16 or the AIS automatically by PAN,
+account-aggregator/Plaid-style bank links, reminders by email, and translations are not part of this
+version.

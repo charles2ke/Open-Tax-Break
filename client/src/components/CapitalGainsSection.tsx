@@ -1,12 +1,20 @@
-import { useState } from 'react';
 import { getConfig } from '@tax-break/tax-engine';
+import type { CapitalGainsStatementSummary } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
+import type { StatementReadPendingChange } from '../useStatementRead';
+import { applyCapitalGainsImport, setManualCapitalLoss } from '../imports';
 import { CapitalGainsStatementUpload } from './CapitalGainsStatementUpload';
 import { NumberField } from './NumberField';
+import { VdaManualReviewNotice } from './VdaSection';
+import type { VdaReviewStatus } from './VdaSection';
 
 interface Props {
   form: FormState;
   onChange: (updater: (form: FormState) => FormState) => void;
+  onPendingChange: StatementReadPendingChange;
+  reviewStatus: VdaReviewStatus;
+  onReviewConfirmed: () => void;
+  onReviewStatusChange: (summary: CapitalGainsStatementSummary) => void;
 }
 
 function formatCurrency(amount: number): string {
@@ -21,11 +29,37 @@ function formatRate(rate: number): string {
   return `${Number((rate * 100).toFixed(2))}%`;
 }
 
-export function CapitalGainsSection({ form, onChange }: Props) {
+export function updateVdaReviewStatus(
+  reviewStatus: VdaReviewStatus,
+  summary: CapitalGainsStatementSummary,
+): VdaReviewStatus {
+  const vdaTrades = summary.trades.filter((trade) => trade.assetClass === 'vda');
+  return {
+    gainLossTotals:
+      reviewStatus.gainLossTotals ||
+      vdaTrades.some(
+        (trade) =>
+          trade.grossProceedsReported !== true ||
+          trade.acquisitionCostReported !== true ||
+          trade.gainNeedsManualReview === true,
+      ),
+    saleConsideration:
+      reviewStatus.saleConsideration ||
+      vdaTrades.some((trade) => trade.grossProceedsReported !== true),
+  };
+}
+
+export function CapitalGainsSection({
+  form,
+  onChange,
+  onPendingChange,
+  reviewStatus,
+  onReviewConfirmed,
+  onReviewStatusChange,
+}: Props) {
   const capitalGains = form.capitalGains;
   const config = getConfig(form.assessmentYear);
   const rates = config.capitalGains;
-  const [lossWarning, setLossWarning] = useState<string | null>(null);
 
   const update = (patch: Partial<FormState['capitalGains']>) =>
     onChange((f) => ({ ...f, capitalGains: { ...f.capitalGains, ...patch } }));
@@ -34,39 +68,23 @@ export function CapitalGainsSection({ form, onChange }: Props) {
     <section className="space-y-4">
       <h2 className="text-lg font-semibold text-slate-900">6. Capital Gains</h2>
       <p className="text-xs text-slate-500">
-        Gains from selling shares, mutual funds, property, or other capital assets during the
-        year. Rates shown are the ones applicable to {config.label}.
+        Gains from selling shares, mutual funds, property, or other capital assets during the year.
+        Rates shown are the ones applicable to {config.label}.
       </p>
+      {(reviewStatus.gainLossTotals || reviewStatus.saleConsideration) && (
+        <VdaManualReviewNotice
+          reviewStatus={reviewStatus}
+          onReviewConfirmed={onReviewConfirmed}
+        />
+      )}
       <CapitalGainsStatementUpload
         variant="india"
+        onPendingChange={onPendingChange}
         onImport={(summary) => {
-          const buckets = summary.india;
-          const hasLoss =
-            buckets.equitySTCG < 0 ||
-            buckets.equityLTCG < 0 ||
-            buckets.otherSTCG < 0 ||
-            buckets.otherLTCG < 0;
-          setLossWarning(
-            hasLoss
-              ? 'The statement includes a net loss in at least one category. This estimator does ' +
-                  'not model loss set-off or carry-forward, so losses are not applied and the ' +
-                  'affected category has been set to ₹0 — adjust manually if you want to model a ' +
-                  'partial set-off.'
-              : null,
-          );
-          update({
-            equitySTCG: Math.max(buckets.equitySTCG, 0),
-            equityLTCG: Math.max(buckets.equityLTCG, 0),
-            otherSTCG: Math.max(buckets.otherSTCG, 0),
-            otherLTCG: Math.max(buckets.otherLTCG, 0),
-          });
+          onReviewStatusChange(summary);
+          onChange((f) => applyCapitalGainsImport(f, summary));
         }}
       />
-      {lossWarning && (
-        <p role="alert" className="text-xs font-medium text-amber-700">
-          {lossWarning}
-        </p>
-      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <NumberField
           label="Short-Term Capital Gains - Listed Equity/Equity MF (Sec 111A)"
@@ -96,6 +114,36 @@ export function CapitalGainsSection({ form, onChange }: Props) {
           onChange={(v) => update({ otherLTCG: v })}
           helpText={`Debt funds, property or unlisted shares held long-term, taxed at ${formatRate(rates.otherLTCGRate)}. Indexation benefit is not modelled.`}
         />
+        <NumberField
+          label="Manual Short-Term Capital Loss This Year"
+          example="₹25,000"
+          value={form.capitalGainsLosses.manual.shortTerm}
+          onChange={(v) => onChange((f) => setManualCapitalLoss(f, 'shortTerm', v))}
+          helpText="Enter manual losses as a positive amount. Imported short-term losses are added separately; the total is set off against short-term and then long-term gains."
+        />
+        <p className="self-end text-xs text-slate-600">
+          Imported:{' '}
+          {formatCurrency(
+            form.capitalGainsLosses.imported.equity.shortTerm +
+              form.capitalGainsLosses.imported.other.shortTerm,
+          )}{' '}
+          · Total short-term loss: {formatCurrency(capitalGains.shortTermLoss)}
+        </p>
+        <NumberField
+          label="Manual Long-Term Capital Loss This Year"
+          example="₹60,000"
+          value={form.capitalGainsLosses.manual.longTerm}
+          onChange={(v) => onChange((f) => setManualCapitalLoss(f, 'longTerm', v))}
+          helpText="Enter manual losses as a positive amount. Imported long-term losses are added separately and can be replaced by re-importing the relevant asset class."
+        />
+        <p className="self-end text-xs text-slate-600">
+          Imported:{' '}
+          {formatCurrency(
+            form.capitalGainsLosses.imported.equity.longTerm +
+              form.capitalGainsLosses.imported.other.longTerm,
+          )}{' '}
+          · Total long-term loss: {formatCurrency(capitalGains.longTermLoss)}
+        </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <NumberField

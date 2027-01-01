@@ -9,6 +9,10 @@
  * receiving provider before submission.
  */
 
+import { buildItrRecommenderInput } from '../calculators/itrRecommender';
+import { calculateBusinessIncome } from '../calculators/business';
+import { calculateHouseProperty } from '../calculators/houseProperty';
+import { getConfig } from '../config';
 import {
   AssessmentYear,
   ItrForm,
@@ -82,6 +86,7 @@ const PAN_PATTERN = /^[A-Z]{5}\d{4}[A-Z]$/;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const SOFTWARE_NAME = 'Tax Break';
 const SCHEMA_VERSION = 'Ver1.0';
+const ITR1_INCOME_LIMIT = 5000000;
 /**
  * Allowed rounding drift when comparing an independently-rounded taxesPaidBreakdown to the
  * rounded aggregate: each of the four components can drift by up to 0.5 from rounding (2.0
@@ -110,14 +115,22 @@ function toItdDate(isoDate: string): string {
 
 function salaryTotals(input: TaxCalculationInput) {
   const salary = input.salary;
-  if (!salary) return { gross: 0, basic: 0, allowances: 0, perquisites: 0 };
-  const basic = salary.basic ?? 0;
+  const basic = salary?.basic ?? 0;
   const allowances =
-    (salary.hraReceived ?? 0) +
-    (salary.lta ?? 0) +
-    (salary.specialAllowance ?? 0) +
-    (salary.otherTaxableAllowances ?? 0);
-  return { gross: basic + allowances, basic, allowances, perquisites: 0 };
+    (salary?.hraReceived ?? 0) +
+    (salary?.lta ?? 0) +
+    (salary?.specialAllowance ?? 0) +
+    (salary?.otherTaxableAllowances ?? 0);
+  const perquisites =
+    Math.max(0, salary?.perquisites ?? 0) +
+    Math.max(0, input.esopRsu?.perquisiteValue ?? 0);
+  const profitsInLieu = Math.max(0, salary?.profitsInLieu ?? 0);
+  return {
+    basic,
+    allowances,
+    perquisites,
+    profitsInLieu,
+  };
 }
 
 function otherSourcesTotal(input: TaxCalculationInput): number {
@@ -129,6 +142,46 @@ function otherSourcesTotal(input: TaxCalculationInput): number {
     (other.dividendIncome ?? 0) +
     (other.otherIncome ?? 0)
   );
+}
+
+const LEGACY_RECALCULATE_MESSAGE =
+  'This saved return lacks pre-setoff income-head data. Recalculate the return in the current ' +
+  'version, then export the ITR again.';
+
+function legacyItrIncomeHeads(
+  assessmentYear: AssessmentYear,
+  regime: Regime,
+  input: TaxCalculationInput,
+  breakdown: TaxBreakdown,
+): { business: number; houseProperty: number } {
+  let business = 0;
+  if (breakdown.business?.presumptiveIncome !== undefined) {
+    business = round(breakdown.business.presumptiveIncome);
+  } else if (calculateBusinessIncome(input.businessIncome).presumptiveIncome !== 0) {
+    throw new ItrJsonError(LEGACY_RECALCULATE_MESSAGE);
+  }
+
+  let houseProperty = 0;
+  if (breakdown.housePropertyIncomeBeforeSetOff !== undefined) {
+    const head = breakdown.housePropertyIncomeBeforeSetOff;
+    // Returns saved by earlier versions may hold a New Regime loss that was never set off.
+    houseProperty = round(regime === 'new' ? Math.max(0, head) : head);
+  } else if (input.houseProperty) {
+    if (regime === 'new' && input.houseProperty.type === 'self-occupied') {
+      houseProperty = 0;
+    } else {
+      const config = getConfig(assessmentYear);
+      const head = calculateHouseProperty(
+        input.houseProperty,
+        config.homeLoanInterestCap.selfOccupied,
+      ).incomeFromHouseProperty;
+      if (head !== 0) {
+        throw new ItrJsonError(LEGACY_RECALCULATE_MESSAGE);
+      }
+    }
+  }
+
+  return { business, houseProperty };
 }
 
 function buildChapterVIA(breakdown: TaxBreakdown) {
@@ -267,6 +320,51 @@ function buildRefund(
   };
 }
 
+/** Rejects income that ITR-1 and ITR-4 cannot report, rather than dropping it from the return. */
+function assertFormCoversIncome(
+  form: ItrForm,
+  input: TaxCalculationInput,
+  breakdown: TaxBreakdown,
+): void {
+  const facts = buildItrRecommenderInput(input, breakdown);
+  if (facts.isHuf) {
+    throw new ItrJsonError(
+      'HUF ITR export is not supported because separate Karta verification details are required.',
+    );
+  }
+  if (facts.isCompanyDirector) {
+    throw new ItrJsonError(
+      `${form} cannot report company-director details; prepare ITR-2 or ITR-3 on the e-filing portal.`,
+    );
+  }
+  if ((facts.totalIncome ?? 0) > ITR1_INCOME_LIMIT) {
+    throw new ItrJsonError(
+      `${form} cannot report total income above ₹50,00,000; prepare ITR-2 or ITR-3 on the e-filing portal.`,
+    );
+  }
+  const hasUnsupportedBusiness =
+    facts.hasBusinessOrProfessionIncome &&
+    (form === 'ITR-1' || !facts.isPresumptiveTaxationScheme);
+  if (
+    hasUnsupportedBusiness ||
+    facts.hasCapitalGains ||
+    facts.hasForeignAssetsOrIncome ||
+    facts.hasUnlistedEquityShares ||
+    facts.hasLossesToCarryForward ||
+    facts.isResidentIndividual === false ||
+    (input.vda?.gains ?? 0) > 0 ||
+    (input.vda?.losses ?? 0) > 0 ||
+    (input.vda?.saleConsideration ?? 0) > 0 ||
+    (input.vda?.tdsDeducted ?? 0) > 0
+  ) {
+    throw new ItrJsonError(
+      `${form} cannot report the business, crypto, capital-gains, foreign, unlisted-share, employer-share sale ` +
+        'or loss details of ' +
+        'this return; prepare ITR-2 or ITR-3 on the e-filing portal.',
+    );
+  }
+}
+
 /**
  * Builds the ITR JSON document for a completed calculation.
  *
@@ -290,16 +388,16 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
 
   const regime = options.regime ?? result.recommendedRegime;
   const breakdown = regime === 'old' ? result.old : result.new;
+  assertFormCoversIncome(form, input, breakdown);
   const createdAt = options.createdAt ?? new Date();
   const normalisedTaxpayer: ItrTaxpayerDetails = { ...taxpayer, pan };
 
   const salary = salaryTotals(input);
-  const houseProperty = round(
-    breakdown.grossTotalIncome -
-      breakdown.taxableSalaryIncome -
-      otherSourcesTotal(input) -
-      breakdown.capitalGains.otherSTCGAddedToIncome,
-  );
+  const salaryAmount = round(salary.basic + salary.allowances);
+  const perquisites = round(salary.perquisites);
+  const profitsInLieu = round(salary.profitsInLieu);
+  const preSetoffHeads = legacyItrIncomeHeads(assessmentYear, regime, input, breakdown);
+  const houseProperty = preSetoffHeads.houseProperty;
   const key = form === 'ITR-1' ? 'ITR1' : 'ITR4';
 
   const body = {
@@ -324,15 +422,21 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
       OptOutNewTaxRegime: regime === 'old' ? 'Y' : 'N',
     },
     [`${key}_IncomeDeductions`]: {
-      GrossSalary: round(salary.gross),
-      Salary: round(salary.basic + salary.allowances),
-      PerquisitesValue: salary.perquisites,
+      GrossSalary: salaryAmount + perquisites + profitsInLieu,
+      Salary: salaryAmount,
+      PerquisitesValue: perquisites,
+      ProfitsInLieuOfSalary: profitsInLieu,
       AllwncExemptUs10: round(breakdown.hraExemption),
       DeductionUnderSection16ia: round(breakdown.deductionsBreakdown.standardDeduction),
       IncomeFromSal: Math.max(
         round(breakdown.taxableSalaryIncome - breakdown.deductionsBreakdown.standardDeduction),
         0,
       ),
+      ...(form === 'ITR-4'
+        ? {
+            IncomeFromBusinessProf: preSetoffHeads.business,
+          }
+        : {}),
       TypeOfHP: input.houseProperty?.type === 'let-out' ? 'LOP' : 'SOP',
       TotalIncomeOfHP: houseProperty,
       IncomeOthSrc: round(otherSourcesTotal(input)),

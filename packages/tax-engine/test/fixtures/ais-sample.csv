@@ -1,0 +1,12 @@
+"Annual Information Statement (synthetic sample, not real data)"
+"Financial Year","2025-26"
+
+"Sr. No.","Information Code","Information Description","Information Source","Amount Reported","Amount Processed","Amount Accepted by Taxpayer","TDS Deducted"
+"1","TDS-192","Salary received","ACME TECHNOLOGIES PVT LTD","18,00,000","18,00,000","","1,60,000"
+"2","SFT-016(SB)","Interest from savings bank","EXAMPLE BANK LTD","12,500","12,500","","0"
+"3","TDS-194A","Interest other than interest on securities","EXAMPLE BANK LTD","60,000","60,000","","6,000"
+"4","SFT-016(TD)","Interest from deposit","EXAMPLE BANK LTD","60,000","60,000","","0"
+"5","SFT-015","Dividend","SAMPLE INDUSTRIES LTD","20,000","20,000","15,000","0"
+"6","TDS-194S","Receipt on transfer of virtual digital asset","COINX INDIA PVT LTD","5,00,000","5,00,000","","5,000"
+"7","SFT-017","Sale of listed equity share","NSDL","2,40,000","2,40,000","","0"
+"8","SFT-018","Purchase of mutual funds","EXAMPLE AMC","1,00,000","1,00,000","","0"
