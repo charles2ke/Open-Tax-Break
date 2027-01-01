@@ -1,5 +1,6 @@
 import { getConfig } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
+import type { StatementReadPendingChange } from '../useStatementRead';
 import { applyCapitalGainsImport, setManualCapitalLoss } from '../imports';
 import { CapitalGainsStatementUpload } from './CapitalGainsStatementUpload';
 import { NumberField } from './NumberField';
@@ -7,6 +8,7 @@ import { NumberField } from './NumberField';
 interface Props {
   form: FormState;
   onChange: (updater: (form: FormState) => FormState) => void;
+  onPendingChange: StatementReadPendingChange;
 }
 
 function formatCurrency(amount: number): string {
@@ -21,7 +23,7 @@ function formatRate(rate: number): string {
   return `${Number((rate * 100).toFixed(2))}%`;
 }
 
-export function CapitalGainsSection({ form, onChange }: Props) {
+export function CapitalGainsSection({ form, onChange, onPendingChange }: Props) {
   const capitalGains = form.capitalGains;
   const config = getConfig(form.assessmentYear);
   const rates = config.capitalGains;
@@ -38,6 +40,7 @@ export function CapitalGainsSection({ form, onChange }: Props) {
       </p>
       <CapitalGainsStatementUpload
         variant="india"
+        onPendingChange={onPendingChange}
         onImport={(summary) => {
           onChange((f) => applyCapitalGainsImport(f, summary));
         }}

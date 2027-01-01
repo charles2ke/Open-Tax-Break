@@ -314,9 +314,13 @@ function classifyAsset(
     return format.defaultAssetClass;
   }
 
+  if (/debt|bond|gilt|liquid|gold|property|land|unlisted|reit|invit|\bother\b/.test(type)) {
+    return 'other';
+  }
+  if (/\bequity\b.*\bdelivery\b|\bdelivery\b.*\bequity\b/.test(type)) return 'equity';
   const declared = `${type} ${cell(row, columns.security) ?? ''}`.toLowerCase();
   if (/debt|bond|gilt|liquid|gold|property|land|unlisted|reit|invit/.test(declared)) return 'other';
-  // Shares bought and sold on the same day were never delivered: a speculative trade.
+  // Without an explicit delivery classification, same-day broker trades are assumed speculative.
   return format.id === 'india-broker' && boughtAndSoldSameDay ? 'intraday' : 'equity';
 }
 

@@ -11,7 +11,11 @@ import {
   setManualCapitalLoss,
 } from '../../../client/src/imports';
 import { changeUsState } from '../../../client/src/usForm';
-import { initialFormState, toTaxCalculationInput } from '../../../client/src/formTypes';
+import {
+  hasUnclassifiedEsopShares,
+  initialFormState,
+  toTaxCalculationInput,
+} from '../../../client/src/formTypes';
 import { applyForm16 } from '../../../client/src/components/Form16Upload';
 import { applyAis } from '../../../client/src/components/AisUpload';
 import type { AisSummary, CapitalGainsStatementSummary, Form16Summary, Form26ASSummary } from '../src';
@@ -44,6 +48,29 @@ function statement(
 }
 
 describe('client statement imports', () => {
+  it('requires an issuer when employer-share vesting or gains are entered', () => {
+    expect(hasUnclassifiedEsopShares(initialFormState.esopRsu)).toBe(false);
+    expect(
+      hasUnclassifiedEsopShares({
+        ...initialFormState.esopRsu,
+        shortTermGain: 1,
+      }),
+    ).toBe(true);
+    expect(
+      hasUnclassifiedEsopShares({
+        ...initialFormState.esopRsu,
+        perquisiteValue: 1,
+      }),
+    ).toBe(true);
+    expect(
+      hasUnclassifiedEsopShares({
+        ...initialFormState.esopRsu,
+        gainSource: 'foreign',
+        longTermGain: 1,
+      }),
+    ).toBe(false);
+  });
+
   it.each([
     { peakValue: 100000, closingValue: 0 },
     { peakValue: 0, closingValue: 100000 },

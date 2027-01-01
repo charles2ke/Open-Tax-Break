@@ -295,6 +295,21 @@ describe('recommendItrForm', () => {
     expect(result.recommendedForm).toBe('ITR-2');
   });
 
+  it.each(['foreign', 'indianUnlisted'] as const)(
+    'conservatively recommends ITR-2 for %s employer-share vesting',
+    (gainSource) => {
+      const input: TaxCalculationInput = {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        esopRsu: { gainSource, perquisiteValue: 500000 },
+      };
+      const facts = buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new'));
+      expect(recommendItrForm(facts).recommendedForm).toBe('ITR-2');
+      expect(facts.hasForeignAssetsOrIncome).toBe(gainSource === 'foreign');
+      expect(facts.hasUnlistedEquityShares).toBe(gainSource === 'indianUnlisted');
+    },
+  );
+
   it('recommends ITR-3 for business/profession income without presumptive taxation', () => {
     const result = recommendItrForm({ hasBusinessOrProfessionIncome: true });
     expect(result.recommendedForm).toBe('ITR-3');

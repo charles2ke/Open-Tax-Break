@@ -400,10 +400,12 @@ export async function getIntegrationStatus(): Promise<IntegrationStatus | undefi
 export async function fetchForm26AS(
   assessmentYear: string,
   pan: string,
+  signal?: AbortSignal,
 ): Promise<Form26ASSummary> {
   const { summary } = await request<{ summary: Form26ASSummary }>('/api/integrations/form-26as', {
     method: 'POST',
     body: JSON.stringify({ assessmentYear, pan }),
+    signal,
   });
   return summary;
 }

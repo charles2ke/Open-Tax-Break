@@ -221,6 +221,30 @@ describe('parseCapitalGainsStatement', () => {
     expect(summary.warnings).toEqual([]);
   });
 
+  it('honors explicit equity delivery before the same-day speculative fallback', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Symbol,Asset Type,Buy Date,Sell Date,Gain',
+        'GOLD SHARES,Equity Delivery,01-04-2025,01-04-2025,1000',
+        'DEF,Equity Intraday,01-04-2025,01-04-2025,-200',
+        'XYZ,Unlisted Equity Delivery,01-04-2025,01-04-2025,250',
+        'GHI,,01-04-2025,01-04-2025,300',
+        'JKL,,01-04-2025,02-04-2025,400',
+      ].join('\n'),
+    );
+
+    expect(summary.trades.map((trade) => trade.assetClass)).toEqual([
+      'equity',
+      'intraday',
+      'other',
+      'intraday',
+      'equity',
+    ]);
+    expect(summary.india.equitySTCG).toBe(1400);
+    expect(summary.india.otherSTCG).toBe(250);
+    expect(summary.trading.intraday).toBe(100);
+  });
+
   it('warns when a row has no holding period and defaults it to short term', () => {
     const summary = parseCapitalGainsStatement(
       ['Symbol,Buy Value,Sell Value', 'ITC,50000,62000'].join('\n'),

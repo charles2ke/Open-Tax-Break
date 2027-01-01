@@ -8,7 +8,8 @@ import type {
   UsState,
 } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
-import { initialFormState, toTaxCalculationInput } from '../formTypes';
+import { hasUnclassifiedEsopShares, initialFormState, toTaxCalculationInput } from '../formTypes';
+import { updateLatestStatementRead, updatePendingStatementReads } from '../statementReadTracker';
 import { COUNTRY_OPTIONS, getCountryOption } from '../countries';
 import { BasicInfoSection } from './BasicInfoSection';
 import { SalarySection } from './SalarySection';
@@ -106,9 +107,21 @@ export function TaxForm({
       : initialFormState,
   );
   const [sources, setSources] = useState<ReconciliationSources>({});
+  const [showEsopSourceError, setShowEsopSourceError] = useState(false);
   const [country, setCountry] = useState<TaxCountry>(initialCountry ?? 'india');
   const [step, setStep] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
+  const pendingStatementReadsRef = useRef<ReadonlySet<symbol>>(new Set());
+  const latestStatementReadsRef = useRef(new Map<string, symbol>());
+  const [pendingStatementReads, setPendingStatementReads] = useState<ReadonlySet<symbol>>(
+    () => new Set(),
+  );
+  const updateStatementReadPending = (scope: string, token: symbol, pending: boolean) => {
+    const next = updatePendingStatementReads(pendingStatementReadsRef.current, token, pending);
+    pendingStatementReadsRef.current = next;
+    setPendingStatementReads(next);
+    return updateLatestStatementRead(latestStatementReadsRef.current, scope, token, pending);
+  };
   const [irelandForm, setIrelandForm] = useState<IrelandFormState>(() =>
     withSalary(initialIrelandFormState, 'ireland'),
   );
@@ -140,7 +153,15 @@ export function TaxForm({
           case 4:
             return <DeductionsSection form={form} onChange={handleChange} />;
           case 5:
-            return <CapitalGainsSection form={form} onChange={handleChange} />;
+            return (
+              <CapitalGainsSection
+                form={form}
+                onChange={handleChange}
+                onPendingChange={(token, pending) =>
+                  updateStatementReadPending('india-capital-gains', token, pending)
+                }
+              />
+            );
           case 6:
             return <BusinessIncomeSection form={form} onChange={handleChange} />;
           case 7:
@@ -155,15 +176,24 @@ export function TaxForm({
                 <Form16Upload
                   onChange={handleChange}
                   onImport={(form16) => setSources((s) => ({ ...s, form16 }))}
+                  onPendingChange={(token, pending) =>
+                    updateStatementReadPending('form16', token, pending)
+                  }
                 />
                 <Form26ASUpload
                   assessmentYear={form.assessmentYear}
                   onChange={handleChange}
                   onImport={(form26as) => setSources((s) => ({ ...s, form26as }))}
+                  onPendingChange={(token, pending) =>
+                    updateStatementReadPending('form26as', token, pending)
+                  }
                 />
                 <AisUpload
                   onChange={handleChange}
                   onImport={(ais) => setSources((s) => ({ ...s, ais }))}
+                  onPendingChange={(token, pending) =>
+                    updateStatementReadPending('ais', token, pending)
+                  }
                 />
                 <ReconciliationPanel form={form} sources={sources} />
                 <BasicInfoSection form={form} onChange={handleChange} />
@@ -199,7 +229,16 @@ export function TaxForm({
     if (country === 'us') {
       return US_STEP_TITLES.map((title, index) => ({
         title,
-        content: <UsSection form={usForm} onChange={setUsForm} step={index} />,
+        content: (
+          <UsSection
+            form={usForm}
+            onChange={setUsForm}
+            step={index}
+            onStatementReadPending={(token, pending) =>
+              updateStatementReadPending('us-capital-gains', token, pending)
+            }
+          />
+        ),
       }));
     }
     return SINGAPORE_STEP_TITLES.map((title, index) => ({
@@ -212,6 +251,7 @@ export function TaxForm({
   const isLastStep = currentStep === steps.length - 1;
 
   const goToStep = (next: number) => {
+    if (pendingStatementReadsRef.current.size > 0) return;
     if (formRef.current && !formRef.current.reportValidity()) return;
     setStep(Math.max(0, Math.min(next, steps.length - 1)));
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -223,7 +263,14 @@ export function TaxForm({
       className="mx-auto max-w-3xl space-y-8 px-4 py-10"
       onSubmit={(e) => {
         e.preventDefault();
+        if (pendingStatementReadsRef.current.size > 0) return;
         if (country === 'india') {
+          if (hasUnclassifiedEsopShares(form.esopRsu)) {
+            setShowEsopSourceError(true);
+            setStep(8);
+            return;
+          }
+          setShowEsopSourceError(false);
           onSubmit(toTaxCalculationInput(form), sources);
         } else if (country === 'ireland') {
           onSubmit(toIrelandTaxCalculationInput(irelandForm));
@@ -257,7 +304,9 @@ export function TaxForm({
                 type="button"
                 role="radio"
                 aria-checked={isSelected}
+                disabled={pendingStatementReads.size > 0}
                 onClick={() => {
+                  if (pendingStatementReadsRef.current.size > 0) return;
                   if (formRef.current && !formRef.current.reportValidity()) return;
                   setCountry(option.value);
                   setStep(0);
@@ -301,6 +350,7 @@ export function TaxForm({
               <li key={s.title}>
                 <button
                   type="button"
+                  disabled={pendingStatementReads.size > 0}
                   onClick={() => goToStep(index)}
                   aria-current={index === currentStep ? 'step' : undefined}
                   className={`rounded-full px-3 py-1 text-xs font-medium transition ${
@@ -319,13 +369,18 @@ export function TaxForm({
 
       <div className="space-y-6">{steps[currentStep].content}</div>
 
+      {showEsopSourceError && country === 'india' && hasUnclassifiedEsopShares(form.esopRsu) && (
+        <p role="alert" className="text-sm font-medium text-red-600">
+          Select the share issuer in Foreign income before calculating employer-share income.
+        </p>
+      )}
       {errorMessage && <p className="text-sm font-medium text-red-600">{errorMessage}</p>}
 
       <div className="flex flex-col gap-3 border-t border-slate-200 pt-6 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
           onClick={() => goToStep(currentStep - 1)}
-          disabled={currentStep === 0}
+          disabled={currentStep === 0 || pendingStatementReads.size > 0}
           className="rounded-md border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
         >
           ← Back
@@ -334,6 +389,7 @@ export function TaxForm({
           {!isLastStep && (
             <button
               type="button"
+              disabled={pendingStatementReads.size > 0}
               onClick={() => goToStep(currentStep + 1)}
               className="rounded-md bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500"
             >
@@ -342,17 +398,26 @@ export function TaxForm({
           )}
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || pendingStatementReads.size > 0}
             className={`rounded-md px-6 py-2.5 text-sm font-semibold shadow-sm disabled:opacity-60 ${
               isLastStep
                 ? 'bg-indigo-600 text-white hover:bg-indigo-500'
                 : 'border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
             }`}
           >
-            {isSubmitting ? 'Calculating…' : 'Calculate Tax'}
+            {isSubmitting
+              ? 'Calculating…'
+              : pendingStatementReads.size > 0
+                ? 'Reading statements…'
+                : 'Calculate Tax'}
           </button>
         </div>
       </div>
+      {pendingStatementReads.size > 0 && (
+        <p role="status" className="text-xs text-slate-500">
+          Wait for your statement to finish reading before navigating or calculating.
+        </p>
+      )}
       {!isLastStep && (
         <p className="text-xs text-slate-500">
           Every field is optional — leave anything that does not apply to you empty and calculate

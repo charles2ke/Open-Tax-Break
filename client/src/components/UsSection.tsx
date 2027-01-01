@@ -7,6 +7,7 @@ import type {
   UsTaxCalculationInput,
 } from '@tax-break/tax-engine';
 import { listUsLocalities, listUsStates, US_STATE_TAX_CONFIGS } from '@tax-break/tax-engine';
+import type { StatementReadPendingChange } from '../useStatementRead';
 import { CapitalGainsStatementUpload } from './CapitalGainsStatementUpload';
 import { NumberField } from './NumberField';
 import { changeUsState } from '../usForm';
@@ -102,11 +103,12 @@ export const US_STEP_TITLES = [
 interface Props {
   form: UsFormState;
   onChange: (updater: (form: UsFormState) => UsFormState) => void;
+  onStatementReadPending: StatementReadPendingChange;
   /** When set, only the section with this index is rendered (wizard mode). */
   step?: number;
 }
 
-export function UsSection({ form, onChange, step }: Props) {
+export function UsSection({ form, onChange, step, onStatementReadPending }: Props) {
   const update = (patch: Partial<UsFormState>) => onChange((f) => ({ ...f, ...patch }));
   const show = (index: number) => step === undefined || step === index;
   const [lossWarning, setLossWarning] = useState<string | null>(null);
@@ -292,6 +294,7 @@ export function UsSection({ form, onChange, step }: Props) {
           </p>
           <CapitalGainsStatementUpload
             variant="us"
+            onPendingChange={onStatementReadPending}
             onImport={(summary) => {
               const hasLoss = summary.us.shortTermGains < 0 || summary.us.longTermGains < 0;
               setLossWarning(

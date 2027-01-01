@@ -316,6 +316,34 @@ describe('generateItrJson', () => {
   );
 
   it.each(['ITR-1', 'ITR-4'] as const)(
+    'rejects %s exports when unlisted equity holdings are declared',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        otherIncomeSources: { hasUnlistedEquityShares: true },
+      };
+      expect(() => build({ form, input, result: compareRegimes(input) })).toThrow(ItrJsonError);
+    },
+  );
+
+  it.each([
+    ['ITR-1', 'foreign'],
+    ['ITR-4', 'foreign'],
+    ['ITR-1', 'indianUnlisted'],
+    ['ITR-4', 'indianUnlisted'],
+  ] as const)(
+    'rejects %s exports for %s employer-share vesting',
+    (form, gainSource) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        esopRsu: { gainSource, perquisiteValue: 500000 },
+      };
+      const result = compareRegimes(input);
+      expect(() => build({ form, input, result })).toThrow(ItrJsonError);
+    },
+  );
+
+  it.each(['ITR-1', 'ITR-4'] as const)(
     'rejects %s exports when business losses are declared for carry-forward',
     (form) => {
       const input: TaxCalculationInput = {

@@ -3,12 +3,14 @@ import type { AssessmentYear, Form16Summary } from '@tax-break/tax-engine';
 import { listAssessmentYears, parseForm16Text } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
 import { extractPdfText, isPasswordError } from '../pdfText';
+import type { StatementReadPendingChange } from '../useStatementRead';
 import { FileUploadCard } from './FileUploadCard';
 import { ImportSummary } from './ImportSummary';
 
 interface Props {
   onChange: (updater: (form: FormState) => FormState) => void;
   onImport: (summary: Form16Summary) => void;
+  onPendingChange: StatementReadPendingChange;
 }
 
 function supportedYear(summary: Form16Summary): AssessmentYear | undefined {
@@ -52,7 +54,7 @@ export function applyForm16(form: FormState, summary: Form16Summary): FormState 
   };
 }
 
-export function Form16Upload({ onChange, onImport }: Props) {
+export function Form16Upload({ onChange, onImport, onPendingChange }: Props) {
   const [summary, setSummary] = useState<Form16Summary | null>(null);
   const [password, setPassword] = useState('');
   const [needsPassword, setNeedsPassword] = useState(false);
@@ -75,7 +77,8 @@ export function Form16Upload({ onChange, onImport }: Props) {
       }
       buttonLabel="Upload Form 16"
       accept=".pdf,.txt,application/pdf,text/plain"
-      onFile={async (file) => {
+      onPendingChange={onPendingChange}
+      onFile={async (file, isCurrent, isMounted) => {
         setSummary(null);
         let text: string;
         if (/\.txt$/i.test(file.name)) {
@@ -84,6 +87,7 @@ export function Form16Upload({ onChange, onImport }: Props) {
           try {
             text = await extractPdfText(file, password || undefined);
           } catch (error) {
+            if (!isCurrent() || !isMounted()) return;
             if (isPasswordError(error)) {
               setNeedsPassword(true);
               throw new Error(
@@ -94,11 +98,14 @@ export function Form16Upload({ onChange, onImport }: Props) {
           }
         }
         const parsed = parseForm16Text(text);
+        if (!isCurrent()) return;
         onChange((form) => applyForm16(form, parsed));
         onImport(parsed);
-        setSummary(parsed);
-        setPassword('');
-        setNeedsPassword(false);
+        if (isMounted()) {
+          setSummary(parsed);
+          setPassword('');
+          setNeedsPassword(false);
+        }
       }}
     >
       {needsPassword && (

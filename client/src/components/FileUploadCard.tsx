@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useStatementRead } from '../useStatementRead';
+import type { StatementReadPendingChange } from '../useStatementRead';
 
 interface Props {
   title: string;
@@ -7,7 +9,8 @@ interface Props {
   buttonLabel: string;
   accept: string;
   /** Reads the file and applies it. The message of a thrown error is shown to the user. */
-  onFile: (file: File) => Promise<void>;
+  onFile: (file: File, isCurrent: () => boolean, isMounted: () => boolean) => Promise<void>;
+  onPendingChange?: StatementReadPendingChange;
   children?: ReactNode;
 }
 
@@ -18,23 +21,27 @@ export function FileUploadCard({
   buttonLabel,
   accept,
   onFile,
+  onPendingChange,
   children,
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isReading, setIsReading] = useState(false);
+  const { isReading, beginRead, finishRead, isMounted } = useStatementRead(onPendingChange);
 
   const handleFile = async (file: File) => {
+    const isCurrent = beginRead();
+    if (!isCurrent) return;
     setFileName(file.name);
     setError(null);
-    setIsReading(true);
     try {
-      await onFile(file);
+      await onFile(file, isCurrent, isMounted);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That file could not be read.');
+      if (isCurrent() && isMounted()) {
+        setError(err instanceof Error ? err.message : 'That file could not be read.');
+      }
     } finally {
-      setIsReading(false);
+      finishRead();
     }
   };
 

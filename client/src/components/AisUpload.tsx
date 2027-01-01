@@ -2,12 +2,14 @@ import { useState } from 'react';
 import type { AisSummary } from '@tax-break/tax-engine';
 import { parseAis } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
+import type { StatementReadPendingChange } from '../useStatementRead';
 import { FileUploadCard } from './FileUploadCard';
 import { ImportSummary } from './ImportSummary';
 
 interface Props {
   onChange: (updater: (form: FormState) => FormState) => void;
   onImport: (summary: AisSummary) => void;
+  onPendingChange: StatementReadPendingChange;
 }
 
 export function applyAis(form: FormState, summary: AisSummary): FormState {
@@ -47,7 +49,7 @@ export function applyAis(form: FormState, summary: AisSummary): FormState {
   };
 }
 
-export function AisUpload({ onChange, onImport }: Props) {
+export function AisUpload({ onChange, onImport, onPendingChange }: Props) {
   const [summary, setSummary] = useState<AisSummary | null>(null);
 
   return (
@@ -63,15 +65,17 @@ export function AisUpload({ onChange, onImport }: Props) {
       }
       buttonLabel="Upload AIS / TIS"
       accept=".csv,.json,.txt,text/csv,application/json,text/plain"
-      onFile={async (file) => {
+      onPendingChange={onPendingChange}
+      onFile={async (file, isCurrent, isMounted) => {
         setSummary(null);
         if (/\.pdf$/i.test(file.name)) {
           throw new Error('The AIS PDF cannot be read here. Export the statement as CSV instead.');
         }
         const parsed = parseAis(await file.text());
+        if (!isCurrent()) return;
         onChange((form) => applyAis(form, parsed));
         onImport(parsed);
-        setSummary(parsed);
+        if (isMounted()) setSummary(parsed);
       }}
     >
       {summary && (

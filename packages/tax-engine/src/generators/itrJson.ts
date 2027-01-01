@@ -337,6 +337,7 @@ function assertFormCoversIncome(
     hasUnsupportedBusiness ||
     facts.hasCapitalGains ||
     facts.hasForeignAssetsOrIncome ||
+    facts.hasUnlistedEquityShares ||
     facts.hasLossesToCarryForward ||
     facts.isResidentIndividual === false ||
     (input.vda?.gains ?? 0) > 0 ||
@@ -345,7 +346,7 @@ function assertFormCoversIncome(
     (input.vda?.tdsDeducted ?? 0) > 0
   ) {
     throw new ItrJsonError(
-      `${form} cannot report the business, crypto, capital-gains, foreign, employer-share sale ` +
+      `${form} cannot report the business, crypto, capital-gains, foreign, unlisted-share, employer-share sale ` +
         'or loss details of ' +
         'this return; prepare ITR-2 or ITR-3 on the e-filing portal.',
     );

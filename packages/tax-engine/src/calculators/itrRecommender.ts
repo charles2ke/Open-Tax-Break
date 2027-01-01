@@ -68,7 +68,11 @@ export function buildItrRecommenderInput(
     hasForeignAssetsOrIncome:
       (declared?.hasForeignAssetsOrIncome ?? false) ||
       (input.foreignIncome?.length ?? 0) > 0 ||
-      (input.foreignAssets?.length ?? 0) > 0,
+      (input.foreignAssets?.length ?? 0) > 0 ||
+      (esop?.gainSource === 'foreign' && (esop.perquisiteValue ?? 0) > 0),
+    hasUnlistedEquityShares:
+      (declared?.hasUnlistedEquityShares ?? false) ||
+      (esop?.gainSource === 'indianUnlisted' && (esop.perquisiteValue ?? 0) > 0),
     hasLossesToCarryForward:
       (declared?.hasLossesToCarryForward ?? false) ||
       (declared?.hasBusinessLossesToCarryForward ?? false) ||

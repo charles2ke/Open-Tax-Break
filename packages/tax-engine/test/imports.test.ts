@@ -459,6 +459,31 @@ describe('runPreFilingChecks', () => {
     expect(found).toContain('esop-gain-source');
   });
 
+  it('asks residents with foreign vesting value to verify the Schedule FA reporting period', () => {
+    const input: TaxCalculationInput = {
+      ...matching,
+      esopRsu: { perquisiteValue: 100000, gainSource: 'foreign' },
+    };
+    const issues = runPreFilingChecks(input, compareRegimes(input));
+    expect(issues).toContainEqual(
+      expect.objectContaining({ id: 'schedule-fa', message: expect.stringContaining('Verify') }),
+    );
+  });
+
+  it('does not request Schedule FA for Indian vesting or non-resident foreign vesting', () => {
+    const indian = ids({
+      ...matching,
+      esopRsu: { gainSource: 'indianUnlisted', perquisiteValue: 100000 },
+    });
+    expect(indian).not.toContain('schedule-fa');
+    expect(indian).toContain('esop-unlisted-holding');
+    expect(ids({
+      ...matching,
+      residency: 'nonResident',
+      esopRsu: { gainSource: 'foreign', perquisiteValue: 100000 },
+    })).not.toContain('schedule-fa');
+  });
+
   it('warns to select a source when employer-share gains are unclassified', () => {
     const input: TaxCalculationInput = {
       ...matching,

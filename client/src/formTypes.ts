@@ -84,7 +84,7 @@ export interface FormState {
   };
   esopRsu: {
     perquisiteValue: number;
-    gainSource: EsopShareGainSource;
+    gainSource?: EsopShareGainSource;
     shortTermGain: number;
     longTermGain: number;
   };
@@ -164,7 +164,6 @@ export const initialFormState: FormState = {
   },
   esopRsu: {
     perquisiteValue: 0,
-    gainSource: 'indianUnlisted',
     shortTermGain: 0,
     longTermGain: 0,
   },
@@ -173,6 +172,13 @@ export const initialFormState: FormState = {
   broughtForwardLosses: [],
   taxAlreadyPaid: 0,
 };
+
+export function hasUnclassifiedEsopShares(esopRsu: FormState['esopRsu']): boolean {
+  return (
+    esopRsu.gainSource === undefined &&
+    (esopRsu.perquisiteValue > 0 || esopRsu.shortTermGain > 0 || esopRsu.longTermGain > 0)
+  );
+}
 
 export function toTaxCalculationInput(form: FormState): TaxCalculationInput {
   const { scheme, digitalReceipts, cashReceipts, ...otherBusiness } = form.business;

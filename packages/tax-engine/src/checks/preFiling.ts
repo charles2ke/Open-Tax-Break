@@ -111,10 +111,9 @@ export function runPreFilingChecks(
   if (foreignTaxPaid && (input.residency ?? 'resident') === 'resident') {
     add('form-67', 'info', 'File Form 67 to claim the foreign tax credit.');
   }
-  if (
-    input.esopRsu?.gainSource === undefined &&
-    ((input.esopRsu?.shortTermGain ?? 0) > 0 || (input.esopRsu?.longTermGain ?? 0) > 0)
-  ) {
+  const esopHasGains =
+    (input.esopRsu?.shortTermGain ?? 0) > 0 || (input.esopRsu?.longTermGain ?? 0) > 0;
+  if (input.esopRsu?.gainSource === undefined && esopHasGains) {
     add(
       'esop-gain-source',
       'warning',
@@ -125,11 +124,22 @@ export function runPreFilingChecks(
     (input.residency ?? 'resident') === 'resident' &&
     (input.foreignAssets ?? []).length === 0 &&
     ((input.foreignIncome ?? []).length > 0 ||
+      (input.esopRsu?.gainSource === 'foreign' &&
+        (input.esopRsu.perquisiteValue ?? 0) > 0) ||
       (input.esopRsu?.gainSource !== 'indianUnlisted' &&
-        ((input.esopRsu?.shortTermGain ?? 0) > 0 ||
-          (input.esopRsu?.longTermGain ?? 0) > 0)))
+        esopHasGains))
   ) {
-    add('schedule-fa', 'warning', 'Foreign income or shares are entered but no foreign asset. Residents must list every foreign asset in Schedule FA.');
+    add('schedule-fa', 'warning', 'Foreign income or employer shares are entered but no foreign asset. Verify whether assets were held during the Schedule FA calendar reporting period and report any required assets.');
+  }
+  if (
+    input.esopRsu?.gainSource === 'indianUnlisted' &&
+    (input.esopRsu.perquisiteValue ?? 0) > 0
+  ) {
+    add(
+      'esop-unlisted-holding',
+      'warning',
+      'Unlisted employer-share vesting or exercise is entered. Verify whether shares were held during the relevant return period and disclose them if required.',
+    );
   }
 
   if ((recommended.losses?.carryForward.length ?? 0) > 0) {

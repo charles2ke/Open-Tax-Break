@@ -29,7 +29,8 @@ const ASSET_KINDS: { value: ForeignAssetKind; label: string }[] = [
   { value: 'other', label: 'Other' },
 ];
 
-const ESOP_GAIN_SOURCES: { value: EsopShareGainSource; label: string }[] = [
+const ESOP_GAIN_SOURCES: { value: EsopShareGainSource | ''; label: string }[] = [
+  { value: '', label: 'Select issuer' },
   { value: 'indianUnlisted', label: 'Indian unlisted shares' },
   { value: 'foreign', label: 'Foreign shares' },
 ];
@@ -68,9 +69,9 @@ export function ForeignIncomeSection({ form, onChange }: Props) {
           />
           <SelectField
             label="Share issuer"
-            value={form.esopRsu.gainSource ?? 'indianUnlisted'}
+            value={form.esopRsu.gainSource ?? ''}
             options={ESOP_GAIN_SOURCES}
-            onChange={(gainSource) => updateEsop({ gainSource })}
+            onChange={(gainSource) => updateEsop({ gainSource: gainSource || undefined })}
           />
           <NumberField
             label="Gain on Shares Held up to 24 Months"

@@ -1,11 +1,14 @@
 import { useRef, useState } from 'react';
 import type { CapitalGainsStatementSummary } from '@tax-break/tax-engine';
 import { listCapitalGainsFormats, parseCapitalGainsStatement } from '@tax-break/tax-engine';
+import { useStatementRead } from '../useStatementRead';
+import type { StatementReadPendingChange } from '../useStatementRead';
 
 interface Props {
   /** Which set of totals the caller wants to apply to its form fields. */
   variant: 'india' | 'us';
   onImport: (summary: CapitalGainsStatementSummary) => void;
+  onPendingChange: StatementReadPendingChange;
 }
 
 function formatAmount(amount: number, currency: string): string {
@@ -21,50 +24,60 @@ function formatAmount(amount: number, currency: string): string {
  * registered, or the consolidated Form 1099-B CSV from a US broker. The file is parsed in the browser and never
  * uploaded anywhere.
  */
-export function CapitalGainsStatementUpload({ variant, onImport }: Props) {
+export function CapitalGainsStatementUpload({ variant, onImport, onPendingChange }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [summary, setSummary] = useState<CapitalGainsStatementSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  const { isReading, beginRead, finishRead, isMounted } = useStatementRead(onPendingChange);
 
   const handleFile = async (file: File) => {
+    const isCurrent = beginRead();
+    if (!isCurrent) return;
     setError(null);
     setSummary(null);
     setFileName(file.name);
-
-    if (/\.(pdf|xlsx?|ods)$/i.test(file.name)) {
-      setError(
-        'Only CSV files can be read here. Export the capital gains / realised P&L statement as ' +
-          'CSV from your broker and upload that file.',
-      );
-      return;
-    }
-
     try {
+      if (/\.(pdf|xlsx?|ods)$/i.test(file.name)) {
+        if (isMounted()) {
+          setError(
+            'Only CSV files can be read here. Export the capital gains / realised P&L statement as ' +
+              'CSV from your broker and upload that file.',
+          );
+        }
+        return;
+      }
       const parsed = parseCapitalGainsStatement(await file.text());
+      if (!isCurrent()) return;
       if (parsed.trades.length === 0) {
-        setError('No closed positions were found in this file.');
+        if (isMounted()) setError('No closed positions were found in this file.');
         return;
       }
       const expectedCurrency = variant === 'india' ? 'INR' : 'USD';
       if (parsed.currency !== expectedCurrency) {
         const label = listCapitalGainsFormats().find((format) => format.id === parsed.format)?.label;
-        setError(
-          `This looks like a different kind of statement (${label ?? parsed.format}). ` +
-            (variant === 'india'
-              ? 'Upload it in the US section instead.'
-              : 'Upload it in the India section instead.'),
-        );
+        if (isMounted()) {
+          setError(
+            `This looks like a different kind of statement (${label ?? parsed.format}). ` +
+              (variant === 'india'
+                ? 'Upload it in the US section instead.'
+                : 'Upload it in the India section instead.'),
+          );
+        }
         return;
       }
       onImport(parsed);
-      setSummary(parsed);
+      if (isMounted()) setSummary(parsed);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'That file could not be read. Please upload the CSV statement from your broker.',
-      );
+      if (isCurrent() && isMounted()) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'That file could not be read. Please upload the CSV statement from your broker.',
+        );
+      }
+    } finally {
+      finishRead();
     }
   };
 
@@ -93,10 +106,11 @@ export function CapitalGainsStatementUpload({ variant, onImport }: Props) {
         />
         <button
           type="button"
+          disabled={isReading}
           onClick={() => inputRef.current?.click()}
-          className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500"
+          className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:opacity-60"
         >
-          Upload capital gains statement
+          {isReading ? 'Reading…' : 'Upload capital gains statement'}
         </button>
         {fileName && <span className="text-xs text-slate-500">{fileName}</span>}
       </div>

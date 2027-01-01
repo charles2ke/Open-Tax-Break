@@ -4,12 +4,15 @@ import { parseForm26AS } from '@tax-break/tax-engine';
 import { fetchForm26AS, getIntegrationStatus } from '../api';
 import type { FormState } from '../formTypes';
 import { applyForm26ASSummary } from '../imports';
+import { useStatementRead } from '../useStatementRead';
+import type { StatementReadPendingChange } from '../useStatementRead';
 
 interface Props {
   assessmentYear: string;
   onChange: (updater: (form: FormState) => FormState) => void;
   /** Receives the parsed statement so it can be reconciled with the form later. */
   onImport: (summary: Form26ASSummary) => void;
+  onPendingChange: StatementReadPendingChange;
 }
 
 function formatCurrency(amount: number): string {
@@ -20,7 +23,12 @@ function formatCurrency(amount: number): string {
   }).format(amount);
 }
 
-export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
+export function Form26ASUpload({
+  assessmentYear,
+  onChange,
+  onImport,
+  onPendingChange,
+}: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [summary, setSummary] = useState<Form26ASSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +36,8 @@ export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
   const [portalAvailable, setPortalAvailable] = useState(false);
   const [pan, setPan] = useState('');
   const [fetching, setFetching] = useState(false);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const { isReading, beginRead, finishRead, isMounted } = useStatementRead(onPendingChange);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,52 +50,72 @@ export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
   }, []);
 
   const handlePortalFetch = async () => {
+    const isCurrent = beginRead();
+    if (!isCurrent) return;
     setError(null);
     setSummary(null);
     setFileName(null);
     setFetching(true);
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
     try {
-      const parsed = await fetchForm26AS(assessmentYear, pan.trim().toUpperCase());
+      const parsed = await fetchForm26AS(assessmentYear, pan.trim().toUpperCase(), controller.signal);
+      if (!isCurrent()) return;
       onChange((form) => applyForm26ASSummary(form, parsed));
       onImport(parsed);
-      setSummary(parsed);
+      if (isMounted()) setSummary(parsed);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Form 26AS could not be downloaded. Please upload the statement instead.',
-      );
+      if (isCurrent() && isMounted()) {
+        setError(
+          controller.signal.aborted
+            ? 'The Form 26AS download was cancelled.'
+            : err instanceof Error
+            ? err.message
+            : 'Form 26AS could not be downloaded. Please upload the statement instead.',
+        );
+      }
     } finally {
-      setFetching(false);
+      fetchAbortRef.current = null;
+      if (isCurrent() && isMounted()) setFetching(false);
+      finishRead();
     }
   };
 
   const handleFile = async (file: File) => {
+    const isCurrent = beginRead();
+    if (!isCurrent) return;
     setError(null);
     setSummary(null);
     setFileName(file.name);
-
-    if (/\.pdf$/i.test(file.name)) {
-      setError(
-        'PDF statements cannot be read here. On TRACES choose "Text" as the View As / download format and upload that file (a .txt or .csv).',
-      );
-      return;
-    }
-
     try {
+      if (/\.pdf$/i.test(file.name)) {
+        if (isMounted()) {
+          setError(
+            'PDF statements cannot be read here. On TRACES choose "Text" as the View As / download format and upload that file (a .txt or .csv).',
+          );
+        }
+        return;
+      }
       const contents = await file.text();
+      if (!isCurrent()) return;
       const parsed = parseForm26AS(contents);
       if (parsed.sections.length === 0 && parsed.advanceAndSelfAssessmentTax === 0) {
-        setError(
-          'No TDS entries were found in this file. Please upload the text (.txt) or CSV export of Form 26AS downloaded from TRACES.',
-        );
+        if (isMounted()) {
+          setError(
+            'No TDS entries were found in this file. Please upload the text (.txt) or CSV export of Form 26AS downloaded from TRACES.',
+          );
+        }
         return;
       }
       onChange((form) => applyForm26ASSummary(form, parsed));
       onImport(parsed);
-      setSummary(parsed);
+      if (isMounted()) setSummary(parsed);
     } catch {
-      setError('That file could not be read. Please upload the text or CSV export of Form 26AS.');
+      if (isCurrent() && isMounted()) {
+        setError('That file could not be read. Please upload the text or CSV export of Form 26AS.');
+      }
+    } finally {
+      finishRead();
     }
   };
 
@@ -115,10 +145,11 @@ export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
         />
         <button
           type="button"
+          disabled={isReading}
           onClick={() => inputRef.current?.click()}
-          className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500"
+          className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:opacity-60"
         >
-          Upload Form 26AS
+          {isReading && !fetching ? 'Reading…' : 'Upload Form 26AS'}
         </button>
         {fileName && <span className="text-xs text-slate-500">{fileName}</span>}
       </div>
@@ -140,12 +171,21 @@ export function Form26ASUpload({ assessmentYear, onChange, onImport }: Props) {
             />
             <button
               type="button"
-              disabled={fetching || pan.trim().length !== 10}
+              disabled={isReading || pan.trim().length !== 10}
               onClick={() => void handlePortalFetch()}
               className="rounded-md border border-indigo-600 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {fetching ? 'Fetching…' : 'Fetch from the portal'}
             </button>
+            {fetching && (
+              <button
+                type="button"
+                onClick={() => fetchAbortRef.current?.abort()}
+                className="rounded-md border border-slate-400 px-4 py-2 text-sm font-semibold text-slate-700"
+              >
+                Cancel download
+              </button>
+            )}
           </div>
         </div>
       )}
