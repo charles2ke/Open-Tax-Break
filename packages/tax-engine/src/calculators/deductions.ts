@@ -5,6 +5,7 @@ import {
   DeductionsInput,
   OtherIncomeInput,
   Regime,
+  TaxpayerType,
 } from '../types';
 
 /**
@@ -18,6 +19,7 @@ export function calculateDeductions(
   deductions: DeductionsInput | undefined,
   otherIncome: OtherIncomeInput | undefined,
   standardDeduction: number,
+  taxpayerType: TaxpayerType = 'individual',
 ): DeductionsBreakdown {
   if (regime === 'new') {
     return {
@@ -34,7 +36,7 @@ export function calculateDeductions(
 
   const section80C = Math.min(Math.max(0, deductions?.section80C ?? 0), config.section80C.cap);
 
-  const section80D = calculateSection80D(deductions?.section80D, config);
+  const section80D = calculateSection80D(deductions?.section80D, config, taxpayerType);
 
   const section80CCD1B = Math.min(
     Math.max(0, deductions?.section80CCD1B ?? 0),
@@ -75,8 +77,19 @@ export function calculateDeductions(
 function calculateSection80D(
   input: DeductionsInput['section80D'],
   config: AssessmentYearConfig,
+  taxpayerType: TaxpayerType,
 ): number {
   if (!input) return 0;
+
+  if (taxpayerType === 'huf') {
+    const cap = input.selfSenior || input.parentsSenior
+      ? config.section80D.selfAndFamilySeniorCap
+      : config.section80D.selfAndFamilyCap;
+    return Math.min(
+      Math.max(0, input.selfAndFamilyPremium ?? 0) + Math.max(0, input.parentsPremium ?? 0),
+      cap,
+    );
+  }
 
   const selfCap = input.selfSenior
     ? config.section80D.selfAndFamilySeniorCap

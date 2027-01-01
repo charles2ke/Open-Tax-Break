@@ -87,17 +87,21 @@ export function planContributions(
   const current = compareRegimes(input, configOverride);
   const deductions = input.deductions ?? {};
   const section80D = deductions.section80D ?? {};
-  const selfCap = section80D.selfSenior
+  const isHuf = input.taxpayerType === 'huf';
+  const selfCap = section80D.selfSenior || (isHuf && section80D.parentsSenior)
     ? config.section80D.selfAndFamilySeniorCap
     : config.section80D.selfAndFamilyCap;
-  const isHuf = input.taxpayerType === 'huf';
 
   const room = {
     section80C: Math.max(0, config.section80C.cap - (deductions.section80C ?? 0)),
     section80CCD1B: isHuf
       ? 0
       : Math.max(0, config.section80CCD1B.cap - (deductions.section80CCD1B ?? 0)),
-    section80D: Math.max(0, selfCap - (section80D.selfAndFamilyPremium ?? 0)),
+    section80D: Math.max(
+      0,
+      selfCap - Math.max(0, section80D.selfAndFamilyPremium ?? 0) -
+        (isHuf ? Math.max(0, section80D.parentsPremium ?? 0) : 0),
+    ),
   };
   const withExtra = (extra: Partial<typeof room>): TaxCalculationInput => ({
     ...input,
@@ -115,7 +119,9 @@ export function planContributions(
   const labels: Record<ContributionOption['id'], string> = {
     section80C: 'Section 80C (PPF, ELSS, EPF, life insurance)',
     section80CCD1B: 'Section 80CCD(1B) (NPS)',
-    section80D: 'Section 80D (own and family health insurance)',
+    section80D: isHuf
+      ? 'Section 80D (HUF members’ health insurance)'
+      : 'Section 80D (own and family health insurance)',
   };
   const options = (Object.keys(room) as ContributionOption['id'][])
     .filter((id) => room[id] > 0)

@@ -9,6 +9,7 @@ interface Props {
 export function DeductionsSection({ form, onChange }: Props) {
   const deductions = form.deductions;
   const isSenior = form.ageCategory === '60to80' || form.ageCategory === 'above80';
+  const isHuf = form.taxpayerType === 'huf';
 
   const update = (patch: Partial<FormState['deductions']>) =>
     onChange((f) => ({ ...f, deductions: { ...f.deductions, ...patch } }));
@@ -42,11 +43,13 @@ export function DeductionsSection({ form, onChange }: Props) {
           helpText="Your own contribution to the National Pension System: an additional ₹50,000 over and above the 80C limit."
         />
         <NumberField
-          label="80D - Health Insurance (Self & Family)"
+          label={isHuf ? '80D - Health Insurance (HUF Members)' : '80D - Health Insurance (Self & Family)'}
           example="₹22,000"
           value={deductions.section80D.selfAndFamilyPremium}
           onChange={(v) => update80D({ selfAndFamilyPremium: v })}
-          helpText="Max ₹25,000 (₹50,000 if you are a senior citizen)."
+          helpText={isHuf
+            ? 'Both HUF member fields share a ₹25,000 limit (₹50,000 if an insured member is a senior citizen).'
+            : 'Max ₹25,000 (₹50,000 if you are a senior citizen).'}
         />
         <label className="flex items-center gap-2 self-end pb-2">
           <input
@@ -55,18 +58,22 @@ export function DeductionsSection({ form, onChange }: Props) {
             onChange={(e) => update80D({ selfSenior: e.target.checked })}
           />
           <span className="text-sm text-slate-700">
-            I am a senior citizen (60+)
+            {isHuf ? 'An insured member in this group is a senior citizen (60+)' : 'I am a senior citizen (60+)'}
             <span className="block text-xs text-slate-500">
-              Raises the 80D cap for self &amp; family from ₹25,000 to ₹50,000.
+              {isHuf
+                ? 'Raises the shared HUF 80D cap from ₹25,000 to ₹50,000.'
+                : 'Raises the 80D cap for self & family from ₹25,000 to ₹50,000.'}
             </span>
           </span>
         </label>
         <NumberField
-          label="80D - Health Insurance (Parents)"
+          label={isHuf ? '80D - Health Insurance (Additional HUF Members)' : '80D - Health Insurance (Parents)'}
           example="₹35,000"
           value={deductions.section80D.parentsPremium}
           onChange={(v) => update80D({ parentsPremium: v })}
-          helpText="Max ₹25,000 (₹50,000 if parents are senior citizens)."
+          helpText={isHuf
+            ? 'Included in the same HUF member limit, not a separate parents allowance.'
+            : 'Max ₹25,000 (₹50,000 if parents are senior citizens).'}
         />
         <label className="flex items-center gap-2 self-end pb-2">
           <input
@@ -75,9 +82,11 @@ export function DeductionsSection({ form, onChange }: Props) {
             onChange={(e) => update80D({ parentsSenior: e.target.checked })}
           />
           <span className="text-sm text-slate-700">
-            Parents are senior citizens (60+)
+            {isHuf ? 'An insured member in this group is a senior citizen (60+)' : 'Parents are senior citizens (60+)'}
             <span className="block text-xs text-slate-500">
-              Raises the 80D cap for parents from ₹25,000 to ₹50,000.
+              {isHuf
+                ? 'Raises the shared HUF 80D cap from ₹25,000 to ₹50,000.'
+                : 'Raises the 80D cap for parents from ₹25,000 to ₹50,000.'}
             </span>
           </span>
         </label>

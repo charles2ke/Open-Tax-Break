@@ -227,6 +227,7 @@ export function calculateTaxForRegime(
       otherInterest: Math.max(0, input.otherIncome?.otherInterest ?? 0) * otherFraction,
     },
     standardDeduction,
+    input.taxpayerType,
   );
 
   const taxableIncome = Math.max(0, grossTotalIncome - deductionsBreakdown.total);
