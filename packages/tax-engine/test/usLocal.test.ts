@@ -17,6 +17,33 @@ describe('US local income tax', () => {
     expect(amount).toBeCloseTo(2614.5, 2);
   });
 
+  it('applies Detroit resident personal exemptions for 2026', () => {
+    const detroitBase = { ...base, grossIncome: 78000 };
+    expect(calculateUsLocalTax('MI-DETROIT', { ...detroitBase, grossIncome: 500 })).toBe(0);
+    expect(calculateUsLocalTax('MI-DETROIT', detroitBase)).toBeCloseTo(1857.6, 2);
+    expect(calculateUsLocalTax('MI-DETROIT', detroitBase, 'marriedJoint')).toBeCloseTo(1843.2, 2);
+    expect(
+      calculateUsLocalTax(
+        'MI-DETROIT',
+        { ...detroitBase, dependentsUnder17: 1, otherDependents: 1 },
+        'single',
+      ),
+    ).toBeCloseTo(1828.8, 2);
+  });
+
+  it('passes filing status and dependents to Detroit in the US calculation', () => {
+    const input = {
+      country: 'us',
+      annualIncome: 500,
+      state: 'MI',
+      locality: 'MI-DETROIT',
+    } as const;
+    expect(calculateUsTax(input).localTax ?? 0).toBe(0);
+    expect(
+      calculateUsTax({ ...input, annualIncome: 5000, filingStatus: 'marriedJoint', dependentsUnder17: 1 }).localTax,
+    ).toBe(76.8);
+  });
+
   it('covers all 24 Maryland jurisdictions', () => {
     expect(listUsLocalities('MD')).toHaveLength(24);
   });

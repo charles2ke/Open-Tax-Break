@@ -259,6 +259,8 @@ export function calculateUsTax(input: UsTaxCalculationInput): InternationalTaxRe
             earnedIncome: wages + selfEmploymentIncome,
             grossIncome,
             stateTax: stateResult?.stateTax ?? 0,
+            dependentsUnder17: positive(input.dependentsUnder17),
+            otherDependents: positive(input.otherDependents),
           },
           filingStatus,
         )

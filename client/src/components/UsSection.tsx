@@ -194,6 +194,13 @@ export function UsSection({ form, onChange, step, onStatementReadPending }: Prop
                 <span className="mt-1 block text-xs text-slate-500">
                   Places whose resident income tax is built in.
                 </span>
+                {form.locality === 'MI-DETROIT' && (
+                  <span className="mt-1 block text-xs text-amber-700">
+                    Detroit assumes a personal exemption for you, your jointly filing spouse and
+                    each entered federal dependent. Check eligibility and additional age or
+                    disability exemptions on your city return.
+                  </span>
+                )}
               </label>
             )}
             {!form.locality && (

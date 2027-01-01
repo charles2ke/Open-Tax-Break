@@ -10,6 +10,7 @@ export interface UsLocalTaxConfig {
    */
   base: 'stateTaxableIncome' | 'earnedIncome' | 'grossIncome' | 'stateTax';
   brackets: Record<UsFilingStatus, SlabBracket[]>;
+  personalExemption?: number;
 }
 
 export interface UsLocalTaxBase {
@@ -17,6 +18,8 @@ export interface UsLocalTaxBase {
   earnedIncome: number;
   grossIncome: number;
   stateTax: number;
+  dependentsUnder17?: number;
+  otherDependents?: number;
 }
 
 function flat(rate: number): Record<UsFilingStatus, SlabBracket[]> {
@@ -77,7 +80,13 @@ export const US_LOCAL_TAX_CONFIGS: Record<UsLocality, UsLocalTaxConfig> = {
     base: 'earnedIncome',
     brackets: flat(0.03735),
   },
-  'MI-DETROIT': { name: 'Detroit', state: 'MI', base: 'grossIncome', brackets: flat(0.024) },
+  'MI-DETROIT': {
+    name: 'Detroit',
+    state: 'MI',
+    base: 'grossIncome',
+    brackets: flat(0.024),
+    personalExemption: 600,
+  },
   'MD-ALLEGANY': maryland('Allegany County', flat(0.032)),
   'MD-ANNE-ARUNDEL': maryland(
     'Anne Arundel County',
@@ -125,6 +134,13 @@ export function calculateUsLocalTax(
   filingStatus: UsFilingStatus = 'single',
 ): number {
   const config = US_LOCAL_TAX_CONFIGS[locality];
-  const amount = Math.max(0, base[config.base]);
+  let amount = Math.max(0, base[config.base]);
+  if (config.personalExemption) {
+    const dependents =
+      Math.max(0, base.dependentsUnder17 ?? 0) + Math.max(0, base.otherDependents ?? 0);
+    const filingExemptions = filingStatus === 'marriedJoint' ? 2 : 1;
+    const exemptionCount = filingExemptions + dependents;
+    amount = Math.max(0, amount - exemptionCount * config.personalExemption);
+  }
   return Math.round(calculateSlabTax(amount, config.brackets[filingStatus]) * 100) / 100;
 }

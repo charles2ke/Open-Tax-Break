@@ -29,7 +29,7 @@ export function useStatementRead(onPendingChange: StatementReadPendingChange = (
     return () =>
       activeRef.current &&
       activeTokenRef.current === token &&
-      (isLatest?.() ?? true);
+      (typeof isLatest === 'function' ? isLatest() : true);
   }, [onPendingChange]);
 
   const finishRead = useCallback(() => {
