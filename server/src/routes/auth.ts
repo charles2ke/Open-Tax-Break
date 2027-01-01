@@ -317,6 +317,7 @@ authRouter.post('/reset-password', async (req, res, next) => {
 authRouter.post('/logout', (req, res) => {
   clearEnrollmentBinding(req.cookies?.[ENROLLMENT_COOKIE_NAME]);
   res.clearCookie(AUTH_COOKIE_NAME);
+  res.clearCookie(MFA_COOKIE_NAME);
   res.clearCookie(ENROLLMENT_COOKIE_NAME);
   res.status(204).send();
 });

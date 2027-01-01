@@ -28,6 +28,8 @@ export interface AisRecord {
   source: string;
   amount: number;
   taxDeducted: number;
+  /** TDS component of `taxDeducted`; TCS, when present, remains in the aggregate only. */
+  tdsDeducted?: number;
 }
 
 export interface AisSummary {
@@ -48,6 +50,7 @@ interface IgnoredAisRecord {
   source: string;
   amount: number;
   taxDeducted: number;
+  tdsDeducted?: number;
 }
 
 /** First match wins, so specific descriptions come before general ones. */
@@ -174,6 +177,7 @@ function toRecord(
       source: text.source ?? '',
       amount: amount.value,
       taxDeducted,
+      tdsDeducted: tds,
     };
   }
   return {
@@ -182,6 +186,7 @@ function toRecord(
     source: text.source ?? '',
     amount: amount.value,
     taxDeducted,
+    tdsDeducted: tds,
   };
 }
 
@@ -216,7 +221,7 @@ function readJson(contents: string): Array<AisRecord | IgnoredAisRecord> {
     if (record) {
       // The nested rows of a summarised record repeat its amount.
       const { tds = 0, tcs = 0 } = jsonTaxAmounts(node);
-      found.push({ ...record, taxDeducted: tds + tcs });
+      found.push({ ...record, tdsDeducted: tds, taxDeducted: tds + tcs });
       return;
     }
     entries.forEach(([, value]) => visit(value));
@@ -326,7 +331,7 @@ export function parseAis(contents: string): AisSummary {
   for (const record of records) {
     totals[record.category] += record.amount;
     taxDeducted += record.taxDeducted;
-    if (record.category === 'vda') vdaTaxDeducted += record.taxDeducted;
+    if (record.category === 'vda') vdaTaxDeducted += record.tdsDeducted ?? 0;
   }
   return { records, totals, taxDeducted, vdaTaxDeducted, warnings };
 }

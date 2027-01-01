@@ -116,6 +116,13 @@ export function reconcile(
     sum(input.vda?.tdsDeducted),
     section194S?.taxDeducted,
   );
+  compareIncome(
+    'vdaTds',
+    'VDA TDS',
+    'AIS',
+    sum(input.vda?.tdsDeducted),
+    ais?.vdaTaxDeducted,
+  );
   compareIncome('vdaConsideration', 'Crypto sale value', 'AIS', vdaSales, ais?.totals.vda);
 
   const flagMissing = (
@@ -143,13 +150,44 @@ export function reconcile(
       ),
       'AIS reports business or professional receipts, but no business income is entered.',
     );
-    flagMissing(
-      'capitalGains',
-      0,
-      ais.totals.securitiesSale,
-      Object.values(input.capitalGains ?? {}).some((amount) => (amount ?? 0) > 0),
-      'AIS reports sales of securities, but no capital gain or loss is entered.',
+    const hasCapitalGains = Object.values(input.capitalGains ?? {}).some(
+      (amount) => (amount ?? 0) !== 0,
     );
+    const employerShareGains =
+      (input.esopRsu?.shortTermGain ?? 0) !== 0 ||
+      (input.esopRsu?.longTermGain ?? 0) !== 0;
+    const hasIndianEmployerShareGains =
+      employerShareGains &&
+      (input.esopRsu?.gainSource === 'indianListed' ||
+        input.esopRsu?.gainSource === 'indianUnlisted');
+    const hasIntradayActivity = (input.businessIncome?.intradayProfitOrLoss ?? 0) !== 0;
+    const needsActivityConfirmation =
+      (employerShareGains && input.esopRsu?.gainSource === undefined) ||
+      input.businessIncome?.hasTradingActivity === true;
+    const hasDeclaredSecuritiesActivity =
+      hasCapitalGains || hasIndianEmployerShareGains || hasIntradayActivity;
+
+    if (needsActivityConfirmation && !hasDeclaredSecuritiesActivity) {
+      if (ais.totals.securitiesSale > ABSOLUTE_TOLERANCE) {
+        mismatches.push({
+          field: 'capitalGains',
+          source: 'AIS',
+          entered: 0,
+          reported: ais.totals.securitiesSale,
+          severity: 'info',
+          message:
+            'AIS reports sales of securities and related activity is entered. Confirm that the sales are reported under the correct income category.',
+        });
+      }
+    } else {
+      flagMissing(
+        'capitalGains',
+        0,
+        ais.totals.securitiesSale,
+        hasDeclaredSecuritiesActivity,
+        'AIS reports sales of securities, but no capital gain or loss is entered.',
+      );
+    }
   }
 
   const taxPaid = sum(input.taxAlreadyPaid);

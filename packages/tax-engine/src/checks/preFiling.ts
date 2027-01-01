@@ -11,9 +11,26 @@ export interface PreFilingIssue {
 
 /** Savings below this are not worth raising as a regime choice, in rupees. */
 const MATERIAL_SAVING = 100;
+/** The new regime became the default from FY 2023-24 (AY 2024-25). */
+const NEW_REGIME_DEFAULT_FROM = 'FY2023-24';
 
 function rupees(amount: number): string {
   return `₹${Math.round(amount).toLocaleString('en-IN')}`;
+}
+
+function hasBusinessActivity(input: TaxCalculationInput): boolean {
+  const business = input.businessIncome;
+  return (
+    input.otherIncomeSources?.hasBusinessOrProfessionIncome === true ||
+    business?.hasTradingActivity === true ||
+    (business?.presumptive?.digitalReceipts ?? 0) > 0 ||
+    (business?.presumptive?.cashReceipts ?? 0) > 0 ||
+    [
+      business?.regularProfitOrLoss,
+      business?.fnoProfitOrLoss,
+      business?.intradayProfitOrLoss,
+    ].some((amount) => Boolean(amount))
+  );
 }
 
 /**
@@ -56,17 +73,15 @@ export function runPreFilingChecks(
     add('deductions-unused', 'info', 'The new regime is cheaper even though it ignores the deductions you entered. They are only used if you file under the old regime.');
   }
   if (result.savings >= MATERIAL_SAVING) {
-    const hasBusiness = Boolean(
-      recommended.business &&
-        (recommended.business.nonSpeculativeTotal || recommended.business.speculativeTotal),
-    );
+    const hasBusiness = hasBusinessActivity(input);
+    const newRegimeIsDefault = input.assessmentYear >= NEW_REGIME_DEFAULT_FROM;
     add(
       'regime-choice',
       'info',
       `Choosing the ${result.recommendedRegime} regime saves ${rupees(result.savings)}.` +
-        (result.recommendedRegime === 'old'
+        (result.recommendedRegime === 'old' && newRegimeIsDefault
           ? hasBusiness
-            ? ' With business income, opting out of the new regime needs Form 10-IEA by the due date and can be reversed only once.'
+            ? ' With business income, opting out of the new regime needs Form 10-IEA by the due date; you can re-enter the new regime only once.'
             : ' The new regime is the default, so select the old regime in the return and file by the due date.'
           : ''),
     );

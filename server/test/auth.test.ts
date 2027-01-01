@@ -546,6 +546,25 @@ describe('password reset', () => {
 });
 
 describe('two-factor sign-in', () => {
+  it('cancels a pending MFA sign-in when the browser logs out', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const { recoveryCodes } = await browser.enableMfa();
+    const other = new Browser();
+    expect((await other.login(OLD_PASSWORD)).body).toEqual({ mfaRequired: true });
+    expect(other.getCookie('tax_break_mfa')).toBeDefined();
+
+    expect((await other.request('POST', '/auth/logout')).status).toBe(204);
+    expect(other.getCookie('tax_break_mfa')).toBeUndefined();
+    expect((await other.request('POST', '/auth/mfa/verify', { code: recoveryCodes[0] })).status)
+      .toBe(401);
+    expect((await other.request('GET', '/auth/me')).status).toBe(401);
+
+    expect((await other.login(OLD_PASSWORD)).body).toEqual({ mfaRequired: true });
+    expect((await other.request('POST', '/auth/mfa/verify', { code: recoveryCodes[0] })).status)
+      .toBe(200);
+  });
+
   it('requires a fresh password for both steps and binds setup to the session and challenge', async () => {
     const browser = new Browser();
     await browser.signup();

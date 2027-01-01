@@ -1,3 +1,4 @@
+import { vdaRegimeApplies } from '@tax-break/tax-engine';
 import type { SavedTaxReturn } from '../api';
 import { formatInr } from '../format';
 
@@ -24,13 +25,21 @@ export function SavedReturnsComparison({ returns }: { returns: SavedTaxReturn[] 
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {sorted.map(({ id, assessmentYear, label, result }) => {
+          {sorted.map(({ id, assessmentYear, label, input, result }) => {
             const recommended = result[result.recommendedRegime];
+            const { capitalGains } = recommended;
+            // Match the effective-rate denominator; other STCG is already in grossTotalIncome.
+            const grossIncome =
+              recommended.grossTotalIncome +
+              capitalGains.equitySTCG +
+              capitalGains.equityLTCG +
+              capitalGains.otherLTCG +
+              (vdaRegimeApplies(input.assessmentYear) ? (recommended.vda?.taxableGains ?? 0) : 0);
             return (
               <tr key={id}>
                 <td className="py-2 pr-4">{assessmentYear}</td>
                 <td className="py-2 pr-4">{label || `#${id}`}</td>
-                <td className="py-2 pr-4 text-right">{formatInr(recommended.grossTotalIncome)}</td>
+                <td className="py-2 pr-4 text-right">{formatInr(grossIncome)}</td>
                 <td className="py-2 pr-4 text-right">{formatInr(result.old.totalTaxLiability)}</td>
                 <td className="py-2 pr-4 text-right">{formatInr(result.new.totalTaxLiability)}</td>
                 <td className="py-2 pr-4 capitalize">{result.recommendedRegime}</td>

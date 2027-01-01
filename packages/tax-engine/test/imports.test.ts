@@ -174,6 +174,34 @@ describe('parseAis', () => {
     expect(summary.warnings[1]).toContain('descriptions may differ');
   });
 
+  it('keeps VDA TDS separate from TCS in CSV summaries', () => {
+    const summary = parseAis(
+      'Description,Amount,TDS Deducted,TCS Collected\nCrypto sale,500000,5000,700',
+    );
+
+    expect(summary.records[0]).toMatchObject({ taxDeducted: 5700, tdsDeducted: 5000 });
+    expect(summary.taxDeducted).toBe(5700);
+    expect(summary.vdaTaxDeducted).toBe(5000);
+  });
+
+  it('keeps nested VDA TDS separate from TCS in JSON summaries', () => {
+    const summary = parseAis(
+      JSON.stringify({
+        tis: [
+          {
+            informationCategory: 'Crypto',
+            processedValue: 500000,
+            details: [{ tdsDeducted: 5000, tcsCollected: 700 }],
+          },
+        ],
+      }),
+    );
+
+    expect(summary.records[0]).toMatchObject({ taxDeducted: 5700, tdsDeducted: 5000 });
+    expect(summary.taxDeducted).toBe(5700);
+    expect(summary.vdaTaxDeducted).toBe(5000);
+  });
+
   it('reads decrypted JSON without counting nested details twice', () => {
     const summary = parseAis(
       JSON.stringify({
@@ -398,6 +426,73 @@ describe('reconcile', () => {
     expect(mismatches.some((entry) => entry.field === 'taxPaid')).toBe(false);
   });
 
+  it('compares AIS VDA TDS with the entered VDA TDS', () => {
+    const ais = parseAis(
+      'Description,Amount,TDS Deducted,TCS Collected\nCrypto sale,500000,5000,700',
+    );
+    const input = { ...matching, vda: { ...matching.vda!, tdsDeducted: 1000 } };
+
+    expect(reconcile(input, { ais })).toContainEqual(
+      expect.objectContaining({
+        field: 'vdaTds',
+        source: 'AIS',
+        entered: 1000,
+        reported: 5000,
+      }),
+    );
+    expect(
+      reconcile({ ...input, vda: { ...input.vda!, tdsDeducted: 5000 } }, { ais }).some(
+        (entry) => entry.field === 'vdaTds',
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['Indian listed employer shares', { esopRsu: { gainSource: 'indianListed' as const, longTermGain: 200000 } }],
+    ['Indian unlisted employer shares', { esopRsu: { gainSource: 'indianUnlisted' as const, longTermGain: 200000 } }],
+    ['intraday trading', { businessIncome: { intradayProfitOrLoss: -1000 } }],
+  ])('accepts %s as a declaration for AIS securities sales', (_activity, activity) => {
+    const ais = parseAis('Description,Amount\nSale of equity shares,500000');
+    const input = { ...matching, capitalGains: undefined, ...activity };
+
+    expect(reconcile(input, { ais }).filter((entry) => entry.field === 'capitalGains')).toEqual([]);
+  });
+
+  it('does not count explicit foreign employer-share gains as an AIS securities declaration', () => {
+    const ais = parseAis('Description,Amount\nSale of equity shares,500000');
+    const input = {
+      ...matching,
+      capitalGains: undefined,
+      esopRsu: { gainSource: 'foreign' as const, longTermGain: 200000 },
+    };
+
+    expect(reconcile(input, { ais })).toContainEqual(
+      expect.objectContaining({
+        field: 'capitalGains',
+        source: 'AIS',
+        severity: 'warning',
+        message: expect.stringContaining('no capital gain or loss is entered'),
+      }),
+    );
+  });
+
+  it.each([
+    ['unclassified employer-share gains', { esopRsu: { longTermGain: 200000 } }],
+    ['generic trading activity', { businessIncome: { hasTradingActivity: true } }],
+  ])('asks for confirmation for %s instead of reporting it missing', (_activity, activity) => {
+    const ais = parseAis('Description,Amount\nSale of equity shares,500000');
+    const input = { ...matching, capitalGains: undefined, ...activity };
+
+    expect(reconcile(input, { ais })).toContainEqual(
+      expect.objectContaining({
+        field: 'capitalGains',
+        source: 'AIS',
+        severity: 'info',
+        message: expect.stringContaining('Confirm'),
+      }),
+    );
+  });
+
   it('flags every seeded mismatch', () => {
     const seeded: TaxCalculationInput = {
       ...matching,
@@ -422,6 +517,7 @@ describe('reconcile', () => {
         'AIS:dividend',
         'Form 26AS:vdaConsideration',
         'Form 26AS:vdaTds',
+        'AIS:vdaTds',
         'AIS:vdaConsideration',
         'AIS:capitalGains',
         'Form 26AS:taxPaid',
@@ -433,6 +529,12 @@ describe('reconcile', () => {
 describe('runPreFilingChecks', () => {
   const ids = (input: TaxCalculationInput) =>
     runPreFilingChecks(input, compareRegimes(input)).map((issue) => issue.id);
+  const regimeChoice = (input: TaxCalculationInput) =>
+    runPreFilingChecks(input, {
+      ...compareRegimes(input),
+      recommendedRegime: 'old',
+      savings: 100,
+    }).find((issue) => issue.id === 'regime-choice')?.message;
 
   it('raises limits, crypto TDS and missing Schedule FA', () => {
     const found = ids({
@@ -460,6 +562,62 @@ describe('runPreFilingChecks', () => {
         (issue) => issue.severity === 'warning',
       ),
     ).toEqual([]);
+  });
+
+  it('uses declared business activity when recommending Form 10-IEA for the old regime', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      businessIncome: { hasTradingActivity: true },
+    };
+
+    expect(regimeChoice(input)).toContain('Form 10-IEA');
+    expect(regimeChoice(input)).toContain('re-enter the new regime only once');
+  });
+
+  it('uses declared business income from the recommender input for Form 10-IEA advice', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      otherIncomeSources: { hasBusinessOrProfessionIncome: true },
+    };
+
+    expect(regimeChoice(input)).toContain('Form 10-IEA');
+  });
+
+  it('does not apply new-regime-default or Form 10-IEA guidance before FY2023-24', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2022-23',
+      ageCategory: 'below60',
+      businessIncome: { hasTradingActivity: true },
+    };
+    const message = regimeChoice(input);
+
+    expect(message).not.toContain('new regime');
+    expect(message).not.toContain('Form 10-IEA');
+  });
+
+  it('detects business activity even when presumptive income is offset by a business loss', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      businessIncome: {
+        presumptive: { scheme: '44AD', digitalReceipts: 100000 },
+        regularProfitOrLoss: -6000,
+      },
+    };
+
+    expect(regimeChoice(input)).toContain('Form 10-IEA');
+  });
+
+  it('does not recommend Form 10-IEA for an old-regime choice without business activity', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+    };
+
+    expect(regimeChoice(input)).toContain('select the old regime in the return');
+    expect(regimeChoice(input)).not.toContain('Form 10-IEA');
   });
 
   it('does not request Schedule FA for Indian unlisted employer shares', () => {
