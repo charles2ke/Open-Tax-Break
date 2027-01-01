@@ -49,6 +49,29 @@ const matching: TaxCalculationInput = {
 };
 
 describe('parseAis', () => {
+  it('ignores CSV TDS and TCS metadata regardless of column order', () => {
+    const summary = parseAis([
+      'Description,Amount,TDS Rate,TDS Deducted,TDS Section,TDS Date,TCS Collected,TCS Rate,TCS Section,TCS Date',
+      'Salary,1000000,10,100000,192,20250101,500,5,206,20250201',
+      'Dividend,20000,10,,194,20250101,,5,206,20250201',
+    ].join('\n'));
+    expect(summary.records.map((record) => record.taxDeducted)).toEqual([100500, 0]);
+    expect(summary.taxDeducted).toBe(100500);
+  });
+
+  it('reads semicolon rows containing quoted commas and escaped quotes', () => {
+    const summary = parseAis([
+      'Description;Information Source;Amount Reported;TDS Deducted',
+      'Salary;"Example, ""Ltd""";"10,00,000";"1,00,000"',
+      'Dividend;Bank;5000;500',
+    ].join('\n'));
+    expect(summary.records).toHaveLength(2);
+    expect(summary.records[0].source).toBe('Example, "Ltd"');
+    expect(summary.totals.salary).toBe(1000000);
+    expect(summary.totals.dividend).toBe(5000);
+    expect(summary.taxDeducted).toBe(100500);
+  });
+
   it('retains TCS from ignored remittance rows without adding the transaction to income', () => {
     const summary = parseAis(
       [

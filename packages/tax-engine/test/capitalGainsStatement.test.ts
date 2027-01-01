@@ -98,6 +98,27 @@ describe('parseCapitalGainsStatement', () => {
     });
   });
 
+  it('ignores TDS rate columns when selecting the deducted amount', () => {
+    const summary = parseCapitalGainsStatement([
+      'Coin,Gain,TDS Rate (%),TDS Deducted',
+      'BTC,50000,1,1500',
+    ].join('\n'));
+    expect(summary.vda.tdsDeducted).toBe(1500);
+    const rateOnly = parseCapitalGainsStatement('Coin,Gain,TDS Rate (%)\nBTC,50000,1');
+    expect(rateOnly.vda.tdsDeducted).toBe(0);
+  });
+
+  it('retains TDS for VDA rows in generic layouts but not for other assets', () => {
+    const summary = parseCapitalGainsStatement([
+      'Symbol,Asset Type,Gain,TDS',
+      'BTC,Crypto,50000,1500',
+      'ABC,Equity,2000,300',
+    ].join('\n'));
+    expect(summary.format).toBe('india-broker');
+    expect(summary.vda.gains).toBe(50000);
+    expect(summary.vda.tdsDeducted).toBe(1500);
+  });
+
   it('reads a gain-only crypto report without a TDS column', () => {
     const summary = parseCapitalGainsStatement(
       [

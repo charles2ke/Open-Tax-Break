@@ -98,7 +98,7 @@ const TAX_NON_AMOUNT_FIELD =
 function readTaxAmounts(entries: Array<[string, string]>): TaxAmounts {
   const amounts: TaxAmounts = {};
   for (const [name, value] of entries) {
-    if (!value) continue;
+    if (!value || TAX_RATE_METADATA.test(name) || TAX_NON_AMOUNT_FIELD.test(name)) continue;
     const field = fieldOf(name);
     if (field === 'tds') amounts.tds = toNumber(value) ?? amounts.tds;
     if (field === 'tcs') amounts.tcs = toNumber(value) ?? amounts.tcs;
@@ -123,12 +123,7 @@ function jsonTaxAmounts(node: unknown): TaxAmounts {
   const entries = Object.entries(node);
   const own = readTaxAmounts(
     entries
-      .filter(
-        ([key, value]) =>
-          (typeof value === 'string' || typeof value === 'number') &&
-          !TAX_RATE_METADATA.test(normaliseKey(key)) &&
-          !TAX_NON_AMOUNT_FIELD.test(normaliseKey(key)),
-      )
+      .filter(([, value]) => typeof value === 'string' || typeof value === 'number')
       .map(([key, value]) => [normaliseKey(key), String(value)]),
   );
   const nested = entries

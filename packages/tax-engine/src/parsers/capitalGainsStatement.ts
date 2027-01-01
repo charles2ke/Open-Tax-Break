@@ -182,6 +182,7 @@ const COLUMN_PATTERNS: CapitalGainsColumnPattern[] = [
   ['gain', /(realized|realised).*(p l|profit|gain)|^(profit|gain|gain loss|net gain|capital gain)$/],
   ['term', /^(term|type|gain type|holding period|period of holding|short long|term of gain)$/],
   ['assetType', /^(asset type|instrument type|security type|segment|category|asset class)$/],
+  ['tds', /\btds\b|tax deducted/],
 ];
 
 function mapColumns(headers: string[], patterns: CapitalGainsColumnPattern[]): ColumnMap {
@@ -189,7 +190,11 @@ function mapColumns(headers: string[], patterns: CapitalGainsColumnPattern[]): C
   const used = new Set<number>();
   for (const [field, pattern] of patterns) {
     if (map[field] === undefined) {
-      const index = headers.findIndex((header, i) => !used.has(i) && pattern.test(header));
+      const index = headers.findIndex((header, i) =>
+        !used.has(i) &&
+        !(field === 'tds' && /\b(rate|percentage|percent|pct)\b/.test(header)) &&
+        pattern.test(header),
+      );
       if (index !== -1) {
         map[field] = index;
         used.add(index);
@@ -211,7 +216,6 @@ const FORMATS: CapitalGainsFormatDefinition[] = [
     dayFirst: true,
     detect: hasHeader(/\b(crypto|cryptocurrency|coin|token|vda|virtual digital asset)\b/),
     columns: [
-      ['tds', /\btds\b|tax deducted/],
       ['security', /^(crypto|cryptocurrency|coin|token|vda|virtual digital asset)( (name|pair|symbol|asset))?$/],
     ],
     defaultAssetClass: 'vda',
