@@ -35,6 +35,17 @@ describe('parseCapitalGainsStatement', () => {
     expect(summary.warnings).toEqual([]);
   });
 
+  it('keeps the header delimiter for rows with unquoted digit-grouping commas', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Symbol;Buy Value;Sell Value;Realized P&L',
+        'INFY;1,40,000;1,80,000;40,000',
+      ].join('\n'),
+    );
+
+    expect(summary.trades).toMatchObject([{ cost: 140000, proceeds: 180000, gain: 40000 }]);
+  });
+
   it('reads dates day-first for Indian statements', () => {
     const [longTerm] = parseCapitalGainsStatement(ZERODHA_TRADEWISE).trades;
 

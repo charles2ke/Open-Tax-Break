@@ -163,7 +163,9 @@ function legacyItrIncomeHeads(
 
   let houseProperty = 0;
   if (breakdown.housePropertyIncomeBeforeSetOff !== undefined) {
-    houseProperty = round(breakdown.housePropertyIncomeBeforeSetOff);
+    const head = breakdown.housePropertyIncomeBeforeSetOff;
+    // Returns saved by earlier versions may hold a New Regime loss that was never set off.
+    houseProperty = round(regime === 'new' ? Math.max(0, head) : head);
   } else if (input.houseProperty) {
     if (regime === 'new' && input.houseProperty.type === 'self-occupied') {
       houseProperty = 0;

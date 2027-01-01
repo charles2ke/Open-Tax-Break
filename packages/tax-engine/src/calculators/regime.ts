@@ -317,9 +317,10 @@ export function calculateTaxForRegime(
     effectiveTaxRate,
     taxableSalaryIncome: salaryIncome,
     hraExemption,
+    // The New Regime has no inter-head set-off, so an excluded loss is not part of any head.
     housePropertyIncomeBeforeSetOff:
-      regime === 'new' && input.houseProperty?.type === 'self-occupied'
-        ? 0
+      regime === 'new'
+        ? incomeHeads.housePropertyIncome
         : calculateHouseProperty(
             input.houseProperty,
             config.homeLoanInterestCap.selfOccupied,

@@ -59,6 +59,21 @@ describe('parseAis', () => {
     expect(summary.taxDeducted).toBe(100500);
   });
 
+  it('keeps the header delimiter for rows with unquoted digit-grouping commas', () => {
+    const summary = parseAis(
+      [
+        'Description;Amount;TDS Deducted',
+        'Salary;1,800,000;160,000',
+        'Description,Amount,TDS Deducted',
+        'Dividend,5000,500',
+      ].join('\n'),
+    );
+
+    expect(summary.totals.salary).toBe(1800000);
+    expect(summary.totals.dividend).toBe(5000);
+    expect(summary.taxDeducted).toBe(160500);
+  });
+
   it('reads semicolon rows containing quoted commas and escaped quotes', () => {
     const summary = parseAis([
       'Description;Information Source;Amount Reported;TDS Deducted',

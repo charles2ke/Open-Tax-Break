@@ -1,5 +1,5 @@
 import { CapitalGainsInput } from '../types';
-import { normaliseHeader, splitCsvLine, toNumber } from './delimited';
+import { detectDelimiter, normaliseHeader, splitCsvLine, toNumber } from './delimited';
 
 /**
  * Parser for the capital gains / realised profit-and-loss statements that brokers hand out at the
@@ -364,8 +364,9 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
   const warnings: string[] = [];
   let assumedShortTerm = 0;
 
+  const delimiter = detectDelimiter(lines[headerIndex]);
   for (const line of lines.slice(headerIndex + 1)) {
-    const row = splitCsvLine(line);
+    const row = splitCsvLine(line, delimiter);
     const security = cell(row, columns.security)?.replace(/^"|"$/g, '') ?? '';
     if (!security || /^(total|grand total|subtotal)\b/i.test(security)) continue;
 

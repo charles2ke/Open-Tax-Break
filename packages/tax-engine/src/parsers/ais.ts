@@ -8,7 +8,7 @@
  * positions, and reports what it could not read.
  */
 
-import { normaliseHeader, splitCsvLine, toNumber } from './delimited';
+import { detectDelimiter, normaliseHeader, splitCsvLine, toNumber } from './delimited';
 
 export type AisCategory =
   | 'salary'
@@ -223,9 +223,11 @@ function readJson(contents: string): Array<AisRecord | IgnoredAisRecord> {
 function readCsv(contents: string): Array<AisRecord | IgnoredAisRecord> {
   const found: Array<AisRecord | IgnoredAisRecord> = [];
   let headers: string[] | undefined;
+  let delimiter: string | undefined;
   for (const line of contents.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    const cells = splitCsvLine(line);
+    const ownDelimiter = detectDelimiter(line);
+    const cells = splitCsvLine(line, ownDelimiter);
     const names = cells.map(normaliseHeader);
     const fields = new Set(names.map(fieldOf));
     const isHeader =
@@ -235,10 +237,12 @@ function readCsv(contents: string): Array<AisRecord | IgnoredAisRecord> {
     // Each part of the statement can repeat its own header row.
     if (isHeader) {
       headers = names;
+      delimiter = ownDelimiter;
       continue;
     }
     if (!headers) continue;
-    const record = toRecord(headers.map((name, index) => [name, cells[index] ?? '']));
+    const row = splitCsvLine(line, delimiter);
+    const record = toRecord(headers.map((name, index) => [name, row[index] ?? '']));
     if (record) found.push(record);
   }
   return found;

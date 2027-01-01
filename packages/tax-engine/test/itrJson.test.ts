@@ -156,6 +156,27 @@ describe('generateItrJson', () => {
     );
   });
 
+  it('omits a New Regime let-out loss from the exported house-property head', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      houseProperty: { type: 'let-out', annualRentReceived: 0, homeLoanInterest: 200000 },
+    };
+    const result = compareRegimes(input);
+    const savedResult = {
+      ...result,
+      new: { ...result.new, housePropertyIncomeBeforeSetOff: -200000 },
+    };
+
+    expect(result.new.housePropertyIncomeBeforeSetOff).toBe(0);
+    expect(result.old.housePropertyIncomeBeforeSetOff).toBe(-200000);
+    for (const exported of [result, savedResult]) {
+      const json = build({ input, result: exported, regime: 'new' });
+      const income = section(json, 'ITR.ITR1.ITR1_IncomeDeductions');
+      expect(income.TotalIncomeOfHP).toBe(0);
+      expect(income.GrossTotIncome).toBe(Math.round(result.new.grossTotalIncome));
+    }
+  });
+
   it('preserves ITR-4 business and house-property income heads before loss set-off', () => {
     const input: TaxCalculationInput = {
       ...INPUT,

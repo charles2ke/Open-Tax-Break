@@ -1,5 +1,5 @@
-/** Splits one row of a CSV, tab or semicolon separated file, honouring quoted cells. */
-export function splitCsvLine(line: string): string[] {
+/** Guesses the separator of a CSV, tab or semicolon separated row, ignoring quoted cells. */
+export function detectDelimiter(line: string): string {
   let inQuotes = false;
   const delimiters = new Set<string>();
   for (let i = 0; i < line.length; i += 1) {
@@ -10,10 +10,17 @@ export function splitCsvLine(line: string): string[] {
       delimiters.add(line[i]);
     }
   }
-  const delimiter = delimiters.has('\t') ? '\t' : delimiters.has(';') && !delimiters.has(',') ? ';' : ',';
+  return delimiters.has('\t') ? '\t' : delimiters.has(';') && !delimiters.has(',') ? ';' : ',';
+}
+
+/**
+ * Splits one delimited row, honouring quoted cells. Pass the header row's delimiter for data rows,
+ * whose digit-grouping commas would otherwise be mistaken for separators.
+ */
+export function splitCsvLine(line: string, delimiter = detectDelimiter(line)): string[] {
   const cells: string[] = [];
   let current = '';
-  inQuotes = false;
+  let inQuotes = false;
   for (let i = 0; i < line.length; i += 1) {
     const char = line[i];
     if (char === '"') {
