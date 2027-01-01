@@ -152,49 +152,61 @@ export function enableMfa(
 /** Checks an authenticator or recovery code; throws when it is wrong or the account is locked. */
 export function verifyMfaCode(user: UserRecord, input: string): void {
   const db = getDb();
-  if ((user.mfa_locked_until ?? 0) > Date.now()) {
-    throw new MfaError('Too many incorrect codes. Wait 15 minutes and try again.', 429);
-  }
-
   const code = input.replace(/[\s-]/g, '').toUpperCase();
-  const recoveryHashes = JSON.parse(user.mfa_recovery_codes ?? '[]') as string[];
-  const recoveryHash = hashRecoveryCode(code);
-  if (recoveryHashes.includes(recoveryHash)) {
-    db.prepare(
-      `UPDATE users SET mfa_recovery_codes = ?, mfa_failed_attempts = 0, mfa_locked_until = NULL
-       WHERE id = ?`,
-    ).run(JSON.stringify(recoveryHashes.filter((hash) => hash !== recoveryHash)), user.id);
-    return;
-  }
+  const result = db.transaction(() => {
+    const current = db.prepare(
+      `SELECT * FROM users WHERE id = ? AND mfa_enabled = 1 AND token_version = ?
+       AND password_hash = ? AND mfa_secret IS ?`,
+    ).get(user.id, user.token_version, user.password_hash, user.mfa_secret) as UserRecord | undefined;
+    if (!current) return 'changed';
+    const now = Date.now();
+    if ((current.mfa_locked_until ?? 0) > now) return 'locked';
 
-  const step = user.mfa_secret
-    ? verifyTotpCode(decryptSecret(user.mfa_secret), code, user.mfa_last_step)
-    : undefined;
-  if (step !== undefined) {
-    db.prepare(
-      `UPDATE users SET mfa_last_step = ?, mfa_failed_attempts = 0, mfa_locked_until = NULL
-       WHERE id = ?`,
-    ).run(step, user.id);
-    return;
-  }
+    const recoveryHashes = JSON.parse(current.mfa_recovery_codes ?? '[]') as string[];
+    const recoveryHash = hashRecoveryCode(code);
+    if (recoveryHashes.includes(recoveryHash)) {
+      db.prepare(
+        `UPDATE users SET mfa_recovery_codes = ?, mfa_failed_attempts = 0, mfa_locked_until = NULL
+         WHERE id = ?`,
+      ).run(JSON.stringify(recoveryHashes.filter((hash) => hash !== recoveryHash)), user.id);
+      return 'ok';
+    }
 
-  const attempts = user.mfa_failed_attempts + 1;
-  const locked = attempts >= MAX_FAILED_ATTEMPTS;
-  db.prepare('UPDATE users SET mfa_failed_attempts = ?, mfa_locked_until = ? WHERE id = ?').run(
-    locked ? 0 : attempts,
-    locked ? Date.now() + LOCKOUT_MS : null,
-    user.id,
-  );
-  throw new MfaError('That code is not correct.');
+    const step = current.mfa_secret
+      ? verifyTotpCode(decryptSecret(current.mfa_secret), code, current.mfa_last_step)
+      : undefined;
+    if (step !== undefined) {
+      db.prepare(
+        `UPDATE users SET mfa_last_step = ?, mfa_failed_attempts = 0, mfa_locked_until = NULL
+         WHERE id = ?`,
+      ).run(step, user.id);
+      return 'ok';
+    }
+
+    const attempts = current.mfa_failed_attempts + 1;
+    const locked = attempts >= MAX_FAILED_ATTEMPTS;
+    db.prepare('UPDATE users SET mfa_failed_attempts = ?, mfa_locked_until = ? WHERE id = ?').run(
+      locked ? 0 : attempts,
+      locked ? now + LOCKOUT_MS : null,
+      user.id,
+    );
+    return 'incorrect';
+  }).immediate();
+
+  if (result === 'changed') throw new MfaError('Your session or account changed. Please start again.', 401);
+  if (result === 'locked') throw new MfaError('Too many incorrect codes. Wait 15 minutes and try again.', 429);
+  if (result === 'incorrect') throw new MfaError('That code is not correct.');
 }
 
 export function disableMfa(user: UserRecord, code: string): void {
   if (!user.mfa_enabled) throw new MfaError('Two-factor sign-in is already off.', 409);
   verifyMfaCode(user, code);
-  getDb()
+  const result = getDb()
     .prepare(
       `UPDATE users SET mfa_enabled = 0, mfa_secret = NULL, mfa_recovery_codes = NULL,
-         mfa_last_step = 0 WHERE id = ?`,
+         mfa_last_step = 0 WHERE id = ? AND mfa_enabled = 1 AND token_version = ?
+         AND password_hash = ? AND mfa_secret IS ?`,
     )
-    .run(user.id);
+    .run(user.id, user.token_version, user.password_hash, user.mfa_secret);
+  if (!result.changes) throw new MfaError('Your session or account changed. Please start again.', 401);
 }

@@ -3,6 +3,7 @@ import type { Server } from 'http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateTotpCode, verifyTotpCode, encodeBase32 } from '../src/auth/totp';
 import { findUserByEmail } from '../src/auth/userRepository';
+import { MfaError, verifyMfaCode } from '../src/auth/mfa';
 import { createApp } from '../src/app';
 import { getDb, resetDbForTests } from '../src/db';
 import { getEffectiveConfig, saveConfigOverride } from '../src/db/configRepository';
@@ -482,6 +483,58 @@ describe('two-factor sign-in', () => {
     expect((await other.request('POST', '/auth/mfa/verify', { code })).status).toBe(200);
     await other.login(OLD_PASSWORD);
     expect((await other.request('POST', '/auth/mfa/verify', { code })).status).toBe(400);
+  });
+
+  it('consumes recovery codes against current state even with stale account snapshots', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const { recoveryCodes } = await browser.enableMfa();
+    const snapshot = findUserByEmail(EMAIL)!;
+
+    verifyMfaCode(snapshot, recoveryCodes[0]);
+    expect(() => verifyMfaCode(snapshot, recoveryCodes[0])).toThrow('That code is not correct.');
+    verifyMfaCode(snapshot, recoveryCodes[1]);
+    expect(() => verifyMfaCode(snapshot, recoveryCodes[0])).toThrow('That code is not correct.');
+    expect(() => verifyMfaCode(snapshot, recoveryCodes[1])).toThrow('That code is not correct.');
+  });
+
+  it('rejects a repeated authenticator step with a stale account snapshot', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const { secret } = await browser.enableMfa();
+    const snapshot = findUserByEmail(EMAIL)!;
+    const code = generateTotpCode(secret);
+    verifyMfaCode(snapshot, code);
+    expect(() => verifyMfaCode(snapshot, code)).toThrow('That code is not correct.');
+  });
+
+  it('counts failures and preserves locks against stale account snapshots', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const { recoveryCodes } = await browser.enableMfa();
+    const snapshot = findUserByEmail(EMAIL)!;
+    for (let i = 0; i < 5; i += 1) {
+      expect(() => verifyMfaCode(snapshot, 'wrong')).toThrow('That code is not correct.');
+    }
+    const lockedUntil = findUserByEmail(EMAIL)!.mfa_locked_until;
+    expect(lockedUntil).toBeGreaterThan(Date.now());
+    try {
+      verifyMfaCode(snapshot, recoveryCodes[0]);
+      throw new Error('Expected lockout');
+    } catch (error) {
+      expect(error).toBeInstanceOf(MfaError);
+      expect((error as MfaError).status).toBe(429);
+    }
+    expect(findUserByEmail(EMAIL)!.mfa_locked_until).toBe(lockedUntil);
+  });
+
+  it('rejects stale account snapshots after the account version changes', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const { recoveryCodes } = await browser.enableMfa();
+    const snapshot = findUserByEmail(EMAIL)!;
+    getDb().prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(snapshot.id);
+    expect(() => verifyMfaCode(snapshot, recoveryCodes[0])).toThrow('Your session or account changed.');
   });
 
   it('locks after five wrong codes', async () => {
