@@ -368,6 +368,94 @@ describe('generateItrJson', () => {
     },
   );
 
+  it.each(['ITR-1', 'ITR-4'] as const)(
+    'rejects %s exports for company directors',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        otherIncomeSources: { isCompanyDirector: true },
+      };
+      expect(() => build({ form, input, result: compareRegimes(input) })).toThrow(ItrJsonError);
+    },
+  );
+
+  it('rejects an ITR-1 export for computed salary-only income above ₹50,00,000', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: {
+        basic: 5075001,
+        hraReceived: 0,
+        rentPaid: 0,
+        cityType: 'metro',
+        lta: 0,
+        specialAllowance: 0,
+      },
+      otherIncome: undefined,
+      deductions: { section80C: 25000 },
+      otherIncomeSources: undefined,
+    };
+    const result = compareRegimes(input);
+
+    expect(result[result.recommendedRegime].taxableIncome).toBeGreaterThan(5000000);
+    expect(() => build({ form: 'ITR-1', input, result })).toThrow(ItrJsonError);
+  });
+
+  it('accepts exact ₹50,00,000 salary-only income for ITR-1', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: {
+        basic: 5075000,
+        hraReceived: 0,
+        rentPaid: 0,
+        cityType: 'metro',
+        lta: 0,
+        specialAllowance: 0,
+      },
+      otherIncome: undefined,
+      deductions: { section80C: 25000 },
+      otherIncomeSources: undefined,
+    };
+    const result = compareRegimes(input);
+
+    expect(result.new.taxableIncome).toBe(5000000);
+    expect(result.old.taxableIncome).toBe(5000000);
+    expect(() => build({ form: 'ITR-1', input, result })).not.toThrow();
+  });
+
+  it.each([
+    { salary: 5015000, label: 'exact ₹50,00,000' },
+    { salary: 5015001, label: 'above ₹50,00,000' },
+  ])('applies the ITR-4 income limit at $label', ({ salary }) => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      salary: {
+        basic: salary,
+        hraReceived: 0,
+        rentPaid: 0,
+        cityType: 'metro',
+        lta: 0,
+        specialAllowance: 0,
+      },
+      otherIncome: undefined,
+      deductions: { section80C: 25000 },
+      businessIncome: {
+        presumptive: { scheme: '44AD', digitalReceipts: 1000000 },
+      },
+      otherIncomeSources: undefined,
+    };
+    const result = compareRegimes(input);
+
+    if (salary === 5015000) {
+      expect(result.new.taxableIncome).toBe(5000000);
+      expect(result.old.taxableIncome).toBe(5000000);
+      expect(() => build({ form: 'ITR-4', input, result })).not.toThrow();
+    } else {
+      expect(result.new.taxableIncome).toBe(5000001);
+      expect(result.old.taxableIncome).toBe(5000001);
+      expect(() => build({ form: 'ITR-4', input, result })).toThrow(ItrJsonError);
+    }
+  });
+
   it.each([
     ['ITR-1', 'foreign'],
     ['ITR-4', 'foreign'],

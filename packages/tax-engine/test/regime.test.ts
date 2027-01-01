@@ -328,13 +328,91 @@ describe('calculateTaxForRegime', () => {
       );
 
       expect(result.capitalGains.equitySTCG).toBe(100000);
-      expect(result.capitalGains.equitySTCGTax).toBe(20000);
+      expect(result.capitalGains.equitySTCGTax).toBe(residency === 'nonResident' ? 20000 : 0);
       expect(result.capitalGains.equityLTCG).toBe(200000);
-      expect(result.capitalGains.equityLTCGTax).toBe(9375);
+      expect(result.capitalGains.equityLTCGTax).toBe(residency === 'nonResident' ? 9375 : 0);
       expect(result.capitalGains.otherSTCGAddedToIncome).toBe(0);
       expect(result.capitalGains.otherLTCG).toBe(0);
     },
   );
+
+  it('applies the resident shortfall once across multiple special-rate gains', () => {
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        otherIncome: { otherIncome: 100000 },
+        capitalGains: { equitySTCG: 250000, equityLTCG: 250000 },
+      },
+      'new',
+    );
+    expect(result.capitalGains.equitySTCGTax).toBe(0);
+    expect(result.capitalGains.equityLTCGTax).toBe(9375);
+    expect(result.capitalGains.equityLTCGExemptionUsed).toBe(125000);
+    expect(result.capitalGains.totalCapitalGainsTax).toBe(9375);
+    expect(result.totalTaxLiability).toBe(9750);
+  });
+
+  it('applies the resident basic exemption alongside the Section 112A annual threshold', () => {
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        otherIncome: { otherIncome: 250000 },
+        capitalGains: { equityLTCG: 600000 },
+      },
+      'new',
+    );
+    expect(result.capitalGains.equityLTCGTax).toBe(40625);
+    expect(result.capitalGains.equityLTCGExemptionUsed).toBe(125000);
+  });
+
+  it('uses age-specific old-regime limits for individuals and the basic limit for HUFs', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'above80',
+      capitalGains: { otherLTCG: 400000 },
+    };
+    expect(calculateTaxForRegime(input, 'old').capitalGains.otherLTCGTax).toBe(0);
+    expect(
+      calculateTaxForRegime({ ...input, taxpayerType: 'huf' }, 'old').capitalGains.otherLTCGTax,
+    ).toBe(18750);
+    expect(
+      calculateTaxForRegime({ ...input, residency: 'nonResident' }, 'old').capitalGains.otherLTCGTax,
+    ).toBe(50000);
+  });
+
+  it('taxes special-rate VDA separately from the capital-gains shortfall', () => {
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        capitalGains: { equitySTCG: 300000 },
+        vda: { gains: 200000, losses: 0 },
+      },
+      'new',
+    );
+    expect(result.capitalGains.equitySTCGTax).toBe(0);
+    expect(result.vda.tax).toBe(60000);
+  });
+
+  it('uses the configured basic exemption when calculating resident gains tax', () => {
+    const config = structuredClone(getConfig('FY2025-26'));
+    config.new.slabs.below60 = [
+      { from: 0, to: 200000, rate: 0 },
+      { from: 200000, to: null, rate: 0.1 },
+    ];
+    const result = calculateTaxForRegime(
+      {
+        assessmentYear: 'FY2025-26',
+        ageCategory: 'below60',
+        capitalGains: { equitySTCG: 300000 },
+      },
+      'new',
+      config,
+    );
+    expect(result.capitalGains.equitySTCGTax).toBe(20000);
+  });
 
   it('includes unclassified employer-share gains for non-residents, but excludes explicit foreign gains', () => {
     const unclassifiedShareResult = calculateTaxForRegime(
@@ -422,6 +500,7 @@ describe('calculateTaxForRegime', () => {
     const input: TaxCalculationInput = {
       assessmentYear: 'FY2023-24',
       ageCategory: 'below60',
+      otherIncome: { otherIncome: 300000 },
       capitalGains: { equitySTCG: 100000, equityLTCG: 200000 },
     };
     const result = calculateTaxForRegime(input, 'new');

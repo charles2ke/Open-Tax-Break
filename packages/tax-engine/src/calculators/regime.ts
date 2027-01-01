@@ -207,7 +207,7 @@ export function calculateTaxForRegime(
     assessmentYear: input.assessmentYear,
   });
 
-  const capitalGains = calculateCapitalGains(heads, config.capitalGains);
+  let capitalGains = calculateCapitalGains(heads, config.capitalGains);
   const businessIncomeAfterSetOff = heads.business + heads.speculative;
   const grossTotalIncome =
     salaryAfterSetOff +
@@ -243,6 +243,39 @@ export function calculateTaxForRegime(
   const taxableIncome = Math.max(0, grossTotalIncome - deductionsBreakdown.total);
 
   const slabs = regimeConfig.slabs[ageCategory];
+  if (residency !== 'nonResident') {
+    const basicExemption = slabs.find((bracket) => bracket.rate > 0)?.from ?? Infinity;
+    let remainingExemption = Math.max(0, basicExemption - taxableIncome);
+    // Apply the shortfall once, starting with the highest-rate eligible gains.
+    const components = [
+      {
+        key: 'equitySTCGTax',
+        income: capitalGains.equitySTCG,
+        rate: config.capitalGains.equitySTCGRate,
+      },
+      {
+        key: 'equityLTCGTax',
+        income: capitalGains.equityLTCG - capitalGains.equityLTCGExemptionUsed,
+        rate: config.capitalGains.equityLTCGRate,
+      },
+      {
+        key: 'otherLTCGTax',
+        income: capitalGains.otherLTCG,
+        rate: config.capitalGains.otherLTCGRate,
+      },
+    ] as const;
+    const taxes = { equitySTCGTax: 0, equityLTCGTax: 0, otherLTCGTax: 0 };
+    for (const component of [...components].sort((a, b) => b.rate - a.rate)) {
+      const adjustment = Math.min(component.income, remainingExemption);
+      remainingExemption -= adjustment;
+      taxes[component.key] = (component.income - adjustment) * component.rate;
+    }
+    capitalGains = {
+      ...capitalGains,
+      ...taxes,
+      totalCapitalGainsTax: taxes.equitySTCGTax + taxes.equityLTCGTax + taxes.otherLTCGTax,
+    };
+  }
   const taxBeforeRebate = calculateSlabTax(taxableIncome, slabs);
   const capitalGainsTax = capitalGains.totalCapitalGainsTax;
   const vdaTax = vdaIsSpecial ? vda.tax : 0;

@@ -181,7 +181,9 @@ available on the demo.
   with the converted salary filled in, and every results page links to the comparison with that
   estimate's salary filled in; the US state carries over in both directions.
 - Capital gains tax (equity/other STCG and LTCG, Sections 111A/112/112A) at the rates applicable to
-  the selected year, factored into the regime comparison.
+  the selected year, factored into the regime comparison. The resident basic-exemption adjustment
+  is applied separately from the Section 87A rebate and the Section 112A annual threshold; the
+  estimate allocates any available adjustment to higher-rate gains first.
 - Advance tax installment schedule (15%/45%/75%/100% due-date breakdown) with an estimate of
   interest under Sections 234B/234C for underpayment.
 - Rules-based ITR form recommender (ITR-1 through ITR-4) based on declared income sources.
