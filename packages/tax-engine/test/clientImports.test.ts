@@ -33,11 +33,92 @@ import {
   Form16Upload,
   form16YearMismatchWarning,
 } from '../../../client/src/components/Form16Upload';
-import { applyAis } from '../../../client/src/components/AisUpload';
+import {
+  aisYearMismatchWarning,
+  aisYearMismatchWarnings,
+  applyAis,
+  AisUpload,
+} from '../../../client/src/components/AisUpload';
 import type { AisSummary, CapitalGainsStatementSummary, Form16Summary, Form26ASSummary } from '../src';
 import type { FormState } from '../../../client/src/formTypes';
 
 describe('import activity and absent income', () => {
+  it('retains the selected year and surfaces current and replaced AIS year mismatches', () => {
+    const ais = parseAis('"Financial Year","2025-26"\nDescription,Amount\nSalary,1000000');
+    expect(ais.financialYear).toBe('FY2025-26');
+    expect(applyAis(initialFormState, ais).assessmentYear).toBe(initialFormState.assessmentYear);
+    expect(aisYearMismatchWarning(ais.financialYear, initialFormState.assessmentYear)).toBe(
+      'This AIS is for FY2025-26, but the selected financial year is FY2026-27. The selected year was left unchanged.',
+    );
+    expect(aisYearMismatchWarning('FY2020-21', initialFormState.assessmentYear)).toContain(
+      'which is not supported',
+    );
+    expect(aisYearMismatchWarning('FY2026-27', 'FY2026-27')).toBeUndefined();
+
+    const historicalWarnings = aisYearMismatchWarnings(
+      ['FY2024-25', 'FY2025-26', 'FY2025-26'],
+      'FY2026-27',
+    );
+    const markup = renderToStaticMarkup(
+      createElement(AisUpload, {
+        assessmentYear: 'FY2026-27',
+        historicalFinancialYears: ['FY2024-25', 'FY2025-26'],
+        historicalYearWarnings: [],
+        summary: ais,
+        showSummary: true,
+        onSummaryVisibilityChange: () => {},
+        onChange: () => {},
+        onImport: () => {},
+        onPendingChange: () => {},
+      }),
+    );
+    expect(markup).toContain(
+      'This AIS is for FY2024-25, but the selected financial year is FY2026-27.',
+    );
+    expect(markup).toContain(
+      'This AIS is for FY2025-26, but the selected financial year is FY2026-27.',
+    );
+    expect(historicalWarnings).toHaveLength(2);
+    const hiddenSummary = renderToStaticMarkup(
+      createElement(AisUpload, {
+        assessmentYear: 'FY2026-27',
+        historicalFinancialYears: ['FY2025-26'],
+        historicalYearWarnings: [],
+        summary: ais,
+        showSummary: false,
+        onSummaryVisibilityChange: () => {},
+        onChange: () => {},
+        onImport: () => {},
+        onPendingChange: () => {},
+      }),
+    );
+    expect(hiddenSummary).toContain('This AIS is for FY2025-26');
+    expect(hiddenSummary).not.toContain('Salary:');
+
+    const conflictingAis = parseAis(
+      'Description,Financial Year,Amount\nSalary,2025-26,1000000\nDividend,2024-25,5000',
+    );
+    const laterAis = parseAis('Financial Year,2026-27\nDescription,Amount\nSalary,500000');
+    const afterLaterUpload = renderToStaticMarkup(
+      createElement(AisUpload, {
+        assessmentYear: 'FY2026-27',
+        historicalFinancialYears: [],
+        historicalYearWarnings: conflictingAis.warnings.filter((warning) =>
+          warning.startsWith('The AIS contains conflicting financial years'),
+        ),
+        summary: laterAis,
+        showSummary: true,
+        onSummaryVisibilityChange: () => {},
+        onChange: () => {},
+        onImport: () => {},
+        onPendingChange: () => {},
+      }),
+    );
+    expect(afterLaterUpload).toContain(
+      'The AIS contains conflicting financial years (FY2024-25, FY2025-26); no year was selected.',
+    );
+  });
+
   it('preserves AIS income and manual other income when Form 26AS has no matching totals', () => {
     const original = {
       ...initialFormState,

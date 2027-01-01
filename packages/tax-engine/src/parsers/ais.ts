@@ -33,6 +33,8 @@ export interface AisRecord {
 }
 
 export interface AisSummary {
+  /** Financial year declared by the statement, e.g. `FY2025-26`. */
+  financialYear?: string;
   records: AisRecord[];
   totals: Record<AisCategory, number>;
   /** TDS and TCS reported across all records. */
@@ -195,7 +197,30 @@ function normaliseKey(key: string): string {
   return normaliseHeader(key.replace(/([a-z0-9])([A-Z])/g, '$1 $2'));
 }
 
-function readJson(contents: string): Array<AisRecord | IgnoredAisRecord> {
+function statementYear(name: string, value: string): string | undefined {
+  const field = normaliseHeader(name);
+  const kind =
+    field === 'financial year' || field === 'fy'
+      ? 'financial'
+      : field === 'assessment year' || field === 'ay'
+        ? 'assessment'
+        : undefined;
+  if (!kind) return undefined;
+  const match = /^(?:(FY|AY)\s*)?(20\d{2})\s*[-–/]\s*(20\d{2}|\d{2})$/i.exec(value.trim());
+  if (!match || (match[1] && match[1].toUpperCase() !== (kind === 'financial' ? 'FY' : 'AY'))) {
+    return undefined;
+  }
+  const firstYear = Number(match[2]);
+  const secondYear = Number(match[3].length === 2 ? `${match[2].slice(0, 2)}${match[3]}` : match[3]);
+  if (secondYear !== firstYear + 1) return undefined;
+  const startYear = kind === 'assessment' ? firstYear - 1 : firstYear;
+  return `FY${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+}
+
+function readJson(contents: string): {
+  rows: Array<AisRecord | IgnoredAisRecord>;
+  financialYears: string[];
+} {
   let root: unknown;
   try {
     root = JSON.parse(contents);
@@ -227,13 +252,35 @@ function readJson(contents: string): Array<AisRecord | IgnoredAisRecord> {
     entries.forEach(([, value]) => visit(value));
   };
   visit(root);
-  return found;
+
+  const financialYears = new Set<string>();
+  const findYears = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(findYears);
+    } else if (typeof node === 'object' && node !== null) {
+      for (const [key, value] of Object.entries(node)) {
+        if (typeof value === 'string' || typeof value === 'number') {
+          const year = statementYear(normaliseKey(key), String(value));
+          if (year) financialYears.add(year);
+        } else {
+          findYears(value);
+        }
+      }
+    }
+  };
+  findYears(root);
+  return { rows: found, financialYears: [...financialYears].sort() };
 }
 
-function readCsv(contents: string): Array<AisRecord | IgnoredAisRecord> {
+function readCsv(contents: string): {
+  rows: Array<AisRecord | IgnoredAisRecord>;
+  financialYears: string[];
+} {
   const found: Array<AisRecord | IgnoredAisRecord> = [];
   let headers: string[] | undefined;
   let delimiter: string | undefined;
+  let yearColumn = -1;
+  const financialYears = new Set<string>();
   for (const line of contents.split(/\r?\n/)) {
     if (!line.trim()) continue;
     const ownDelimiter = detectDelimiter(line);
@@ -248,14 +295,27 @@ function readCsv(contents: string): Array<AisRecord | IgnoredAisRecord> {
     if (isHeader) {
       headers = names;
       delimiter = ownDelimiter;
+      yearColumn = headers.findIndex((name) =>
+        ['financial year', 'fy', 'assessment year', 'ay'].includes(name),
+      );
       continue;
     }
-    if (!headers) continue;
+    if (!headers) {
+      for (let index = 0; index + 1 < names.length; index += 1) {
+        const year = statementYear(names[index], cells[index + 1]);
+        if (year) financialYears.add(year);
+      }
+      continue;
+    }
     const row = splitCsvLine(line, delimiter);
+    if (yearColumn >= 0 && row[yearColumn]) {
+      const year = statementYear(headers[yearColumn], row[yearColumn]);
+      if (year) financialYears.add(year);
+    }
     const record = toRecord(headers.map((name, index) => [name, row[index] ?? '']));
     if (record) found.push(record);
   }
-  return found;
+  return { rows: found, financialYears: [...financialYears].sort() };
 }
 
 /**
@@ -265,7 +325,9 @@ function readCsv(contents: string): Array<AisRecord | IgnoredAisRecord> {
  */
 export function parseAis(contents: string): AisSummary {
   const trimmed = contents.replace(/^\uFEFF/, '').trim();
-  const rows = /^[[{]/.test(trimmed) ? readJson(trimmed) : readCsv(trimmed);
+  const parsed = /^[[{]/.test(trimmed) ? readJson(trimmed) : readCsv(trimmed);
+  const { rows, financialYears } = parsed;
+  const financialYear = financialYears.length === 1 ? financialYears[0] : undefined;
   if (rows.length === 0) {
     throw new AisParseError(
       'No AIS or TIS rows were found. Export the statement from the AIS Utility as CSV and choose ' +
@@ -274,6 +336,11 @@ export function parseAis(contents: string): AisSummary {
   }
 
   const warnings: string[] = [];
+  if (financialYears.length > 1) {
+    warnings.push(
+      `The AIS contains conflicting financial years (${financialYears.join(', ')}); no year was selected. Check the statement before relying on year-specific totals.`,
+    );
+  }
   const ignored = rows.filter((row) => 'ignored' in row).length;
   if (ignored > 0) {
     warnings.push(
@@ -333,5 +400,5 @@ export function parseAis(contents: string): AisSummary {
     taxDeducted += record.taxDeducted;
     if (record.category === 'vda') vdaTaxDeducted += record.tdsDeducted ?? 0;
   }
-  return { records, totals, taxDeducted, vdaTaxDeducted, warnings };
+  return { financialYear, records, totals, taxDeducted, vdaTaxDeducted, warnings };
 }

@@ -1,15 +1,40 @@
-import { useState } from 'react';
-import type { AisSummary } from '@tax-break/tax-engine';
-import { parseAis } from '@tax-break/tax-engine';
+import type { AssessmentYear, AisSummary } from '@tax-break/tax-engine';
+import { listAssessmentYears, parseAis } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
 import type { StatementReadPendingChange } from '../useStatementRead';
 import { FileUploadCard } from './FileUploadCard';
 import { ImportSummary } from './ImportSummary';
 
 interface Props {
+  assessmentYear: AssessmentYear;
+  historicalFinancialYears: string[];
+  historicalYearWarnings: string[];
+  summary: AisSummary | null;
+  showSummary: boolean;
+  onSummaryVisibilityChange: (visible: boolean) => void;
   onChange: (updater: (form: FormState) => FormState) => void;
   onImport: (summary: AisSummary) => void;
   onPendingChange: StatementReadPendingChange;
+}
+
+export function aisYearMismatchWarning(
+  financialYear: string | undefined,
+  selectedYear: AssessmentYear,
+): string | undefined {
+  if (!financialYear || financialYear === selectedYear) return undefined;
+  const isSupported = listAssessmentYears().some((year) => year === financialYear);
+  return isSupported
+    ? `This AIS is for ${financialYear}, but the selected financial year is ${selectedYear}. The selected year was left unchanged.`
+    : `This AIS is for ${financialYear}, which is not supported and differs from the selected financial year ${selectedYear}. The selected year was left unchanged.`;
+}
+
+export function aisYearMismatchWarnings(
+  financialYears: Iterable<string>,
+  selectedYear: AssessmentYear,
+): string[] {
+  return [...new Set(financialYears)]
+    .map((year) => aisYearMismatchWarning(year, selectedYear))
+    .filter((warning): warning is string => warning !== undefined);
 }
 
 export function applyAis(form: FormState, summary: AisSummary): FormState {
@@ -49,8 +74,25 @@ export function applyAis(form: FormState, summary: AisSummary): FormState {
   };
 }
 
-export function AisUpload({ onChange, onImport, onPendingChange }: Props) {
-  const [summary, setSummary] = useState<AisSummary | null>(null);
+export function AisUpload({
+  assessmentYear,
+  historicalFinancialYears,
+  historicalYearWarnings,
+  summary,
+  showSummary,
+  onSummaryVisibilityChange,
+  onChange,
+  onImport,
+  onPendingChange,
+}: Props) {
+  const uploadedYears = new Set([
+    ...historicalFinancialYears,
+    ...(summary?.financialYear ? [summary.financialYear] : []),
+  ]);
+  const warnings = aisYearMismatchWarnings(uploadedYears, assessmentYear);
+  warnings.push(...historicalYearWarnings);
+  if (summary && showSummary) warnings.push(...summary.warnings);
+  const distinctWarnings = [...new Set(warnings)];
 
   return (
     <FileUploadCard
@@ -66,8 +108,8 @@ export function AisUpload({ onChange, onImport, onPendingChange }: Props) {
       buttonLabel="Upload AIS / TIS"
       accept=".csv,.json,.txt,text/csv,application/json,text/plain"
       onPendingChange={onPendingChange}
-      onFile={async (file, isCurrent, isMounted) => {
-        setSummary(null);
+      onFile={async (file, isCurrent) => {
+        onSummaryVisibilityChange(false);
         if (/\.pdf$/i.test(file.name)) {
           throw new Error('The AIS PDF cannot be read here. Export the statement as CSV instead.');
         }
@@ -75,30 +117,34 @@ export function AisUpload({ onChange, onImport, onPendingChange }: Props) {
         if (!isCurrent()) return;
         onChange((form) => applyAis(form, parsed));
         onImport(parsed);
-        if (isMounted()) setSummary(parsed);
+        onSummaryVisibilityChange(true);
       }}
     >
-      {summary && (
+      {((summary && showSummary) || distinctWarnings.length > 0) && (
         <ImportSummary
-          lines={[
-            { label: 'Salary', amount: summary.totals.salary },
-            { label: 'Savings interest', amount: summary.totals.savingsInterest },
-            { label: 'Deposit and other interest', amount: summary.totals.otherInterest },
-            { label: 'Dividends', amount: summary.totals.dividend },
-            { label: 'Rent (not filled in)', amount: summary.totals.rent },
-            {
-              label: 'Business receipts (not filled in)',
-              amount: summary.totals.businessReceipts,
-            },
-            {
-              label: 'Sales of securities (not filled in)',
-              amount: summary.totals.securitiesSale,
-            },
-            { label: 'Crypto sale value', amount: summary.totals.vda },
-            { label: 'Other amounts (not filled in)', amount: summary.totals.other },
-            { label: 'Tax deducted or collected', amount: summary.taxDeducted },
-          ]}
-          warnings={summary.warnings}
+          lines={
+            summary && showSummary
+              ? [
+                  { label: 'Salary', amount: summary.totals.salary },
+                  { label: 'Savings interest', amount: summary.totals.savingsInterest },
+                  { label: 'Deposit and other interest', amount: summary.totals.otherInterest },
+                  { label: 'Dividends', amount: summary.totals.dividend },
+                  { label: 'Rent (not filled in)', amount: summary.totals.rent },
+                  {
+                    label: 'Business receipts (not filled in)',
+                    amount: summary.totals.businessReceipts,
+                  },
+                  {
+                    label: 'Sales of securities (not filled in)',
+                    amount: summary.totals.securitiesSale,
+                  },
+                  { label: 'Crypto sale value', amount: summary.totals.vda },
+                  { label: 'Other amounts (not filled in)', amount: summary.totals.other },
+                  { label: 'Tax deducted or collected', amount: summary.taxDeducted },
+                ]
+              : []
+          }
+          warnings={distinctWarnings}
         />
       )}
     </FileUploadCard>

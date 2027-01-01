@@ -192,6 +192,7 @@ describe('parseAis', () => {
       vda: 500000,
       securitiesSale: 240000,
     });
+    expect(summary.financialYear).toBe('FY2025-26');
     expect(summary.taxDeducted).toBe(171000);
     expect(summary.vdaTaxDeducted).toBe(5000);
     expect(summary.warnings).toHaveLength(2);
@@ -206,6 +207,53 @@ describe('parseAis', () => {
     expect(summary.records[0]).toMatchObject({ taxDeducted: 5700, tdsDeducted: 5000 });
     expect(summary.taxDeducted).toBe(5700);
     expect(summary.vdaTaxDeducted).toBe(5000);
+  });
+
+  it('retains the financial year from JSON metadata and converts assessment year metadata', () => {
+    expect(
+      parseAis(
+        JSON.stringify({
+          financialYear: '2025-26',
+          records: [{ description: 'Salary', amount: 1000000 }],
+        }),
+      ).financialYear,
+    ).toBe('FY2025-26');
+    expect(
+      parseAis(
+        JSON.stringify({
+          financialYear: 'FY2025-26',
+          records: [{ description: 'Salary', amount: 1000000 }],
+        }),
+      ).financialYear,
+    ).toBe('FY2025-26');
+    expect(
+      parseAis(
+        JSON.stringify({
+          assessmentYear: '2026-27',
+          records: [{ description: 'Salary', amount: 1000000 }],
+        }),
+      ).financialYear,
+    ).toBe('FY2025-26');
+  });
+
+  it('uses explicit CSV year columns and warns rather than choosing among conflicting years', () => {
+    const sameYear = parseAis(
+      'Description,Financial Year,Amount\nSalary,2025-26,1000000\nDividend,2025-26,5000',
+    );
+    expect(sameYear.financialYear).toBe('FY2025-26');
+
+    const conflicting = parseAis(
+      'Description,Financial Year,Amount\nSalary,2025-26,1000000\nDividend,2024-25,5000',
+    );
+    expect(conflicting.financialYear).toBeUndefined();
+    expect(conflicting.warnings).toContain(
+      'The AIS contains conflicting financial years (FY2024-25, FY2025-26); no year was selected. Check the statement before relying on year-specific totals.',
+    );
+  });
+
+  it('does not infer a statement year from ordinary descriptions or amount cells', () => {
+    const summary = parseAis('Description,Amount\nSalary,1000000\nDividend,2025-26');
+    expect(summary.financialYear).toBeUndefined();
   });
 
   it('keeps nested VDA TDS separate from TCS in JSON summaries', () => {

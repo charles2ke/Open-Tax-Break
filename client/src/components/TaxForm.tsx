@@ -109,6 +109,9 @@ export function TaxForm({
   );
   const [sources, setSources] = useState<ReconciliationSources>({});
   const [uploadedForm16Years, setUploadedForm16Years] = useState<string[]>([]);
+  const [uploadedAisYears, setUploadedAisYears] = useState<string[]>([]);
+  const [uploadedAisYearWarnings, setUploadedAisYearWarnings] = useState<string[]>([]);
+  const [showAisSummary, setShowAisSummary] = useState(true);
   const [vdaReviewStatus, setVdaReviewStatus] = useState<VdaReviewStatus>({
     gainLossTotals: false,
     saleConsideration: false,
@@ -224,8 +227,32 @@ export function TaxForm({
                   }
                 />
                 <AisUpload
+                  assessmentYear={form.assessmentYear}
+                  historicalFinancialYears={uploadedAisYears}
+                  historicalYearWarnings={uploadedAisYearWarnings}
+                  summary={sources.ais ?? null}
+                  showSummary={showAisSummary}
+                  onSummaryVisibilityChange={setShowAisSummary}
                   onChange={handleChange}
-                  onImport={(ais) => setSources((s) => ({ ...s, ais }))}
+                  onImport={(ais) => {
+                    const financialYear = ais.financialYear;
+                    if (financialYear) {
+                      setUploadedAisYears((years) =>
+                        years.includes(financialYear) ? years : [...years, financialYear],
+                      );
+                    }
+                    const conflictingYearWarning = ais.warnings.find((warning) =>
+                      warning.startsWith('The AIS contains conflicting financial years'),
+                    );
+                    if (conflictingYearWarning) {
+                      setUploadedAisYearWarnings((warnings) =>
+                        warnings.includes(conflictingYearWarning)
+                          ? warnings
+                          : [...warnings, conflictingYearWarning],
+                      );
+                    }
+                    setSources((s) => ({ ...s, ais }));
+                  }}
                   onPendingChange={(token, pending) =>
                     updateStatementReadPending('ais', token, pending)
                   }
@@ -285,6 +312,9 @@ export function TaxForm({
     form,
     sources,
     uploadedForm16Years,
+    uploadedAisYears,
+    uploadedAisYearWarnings,
+    showAisSummary,
     vdaReviewStatus,
     irelandForm,
     netherlandsForm,

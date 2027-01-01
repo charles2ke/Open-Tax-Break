@@ -342,6 +342,30 @@ describe('generateItrJson', () => {
   });
 
   it.each(['ITR-1', 'ITR-4'] as const)(
+    'rounds salary components before summing gross salary for %s',
+    (form) => {
+      const input: TaxCalculationInput = {
+        ...INPUT,
+        salary: {
+          ...INPUT.salary!,
+          basic: 900000.4,
+          perquisites: 50000.3,
+          profitsInLieu: 100000.6,
+        },
+        esopRsu: { gainSource: 'indianListed', perquisiteValue: 50000.3 },
+      };
+      const json = build({ form, input, result: compareRegimes(input) });
+      const key = form === 'ITR-1' ? 'ITR1' : 'ITR4';
+      expect(section(json, `ITR.${key}.${key}_IncomeDeductions`)).toMatchObject({
+        Salary: 1500000,
+        PerquisitesValue: 100001,
+        ProfitsInLieuOfSalary: 100001,
+        GrossSalary: 1700002,
+      });
+    },
+  );
+
+  it.each(['ITR-1', 'ITR-4'] as const)(
     'rejects ESOP/RSU sale gains for %s rather than omitting them',
     (form) => {
       const input: TaxCalculationInput = {

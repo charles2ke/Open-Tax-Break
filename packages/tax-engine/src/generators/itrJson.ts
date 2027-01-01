@@ -126,7 +126,6 @@ function salaryTotals(input: TaxCalculationInput) {
     Math.max(0, input.esopRsu?.perquisiteValue ?? 0);
   const profitsInLieu = Math.max(0, salary?.profitsInLieu ?? 0);
   return {
-    gross: basic + allowances + perquisites + profitsInLieu,
     basic,
     allowances,
     perquisites,
@@ -394,6 +393,9 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
   const normalisedTaxpayer: ItrTaxpayerDetails = { ...taxpayer, pan };
 
   const salary = salaryTotals(input);
+  const salaryAmount = round(salary.basic + salary.allowances);
+  const perquisites = round(salary.perquisites);
+  const profitsInLieu = round(salary.profitsInLieu);
   const preSetoffHeads = legacyItrIncomeHeads(assessmentYear, regime, input, breakdown);
   const houseProperty = preSetoffHeads.houseProperty;
   const key = form === 'ITR-1' ? 'ITR1' : 'ITR4';
@@ -420,10 +422,10 @@ export function generateItrJson(options: GenerateItrJsonOptions): Record<string,
       OptOutNewTaxRegime: regime === 'old' ? 'Y' : 'N',
     },
     [`${key}_IncomeDeductions`]: {
-      GrossSalary: round(salary.gross),
-      Salary: round(salary.basic + salary.allowances),
-      PerquisitesValue: salary.perquisites,
-      ProfitsInLieuOfSalary: salary.profitsInLieu,
+      GrossSalary: salaryAmount + perquisites + profitsInLieu,
+      Salary: salaryAmount,
+      PerquisitesValue: perquisites,
+      ProfitsInLieuOfSalary: profitsInLieu,
       AllwncExemptUs10: round(breakdown.hraExemption),
       DeductionUnderSection16ia: round(breakdown.deductionsBreakdown.standardDeduction),
       IncomeFromSal: Math.max(
