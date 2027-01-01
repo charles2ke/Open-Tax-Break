@@ -382,7 +382,7 @@ describe('calculateTaxForRegime', () => {
     ).toBe(50000);
   });
 
-  it('taxes special-rate VDA separately from the capital-gains shortfall', () => {
+  it('includes special-rate VDA income when determining the capital-gains shortfall', () => {
     const result = calculateTaxForRegime(
       {
         assessmentYear: 'FY2025-26',
@@ -392,9 +392,28 @@ describe('calculateTaxForRegime', () => {
       },
       'new',
     );
-    expect(result.capitalGains.equitySTCGTax).toBe(0);
+    expect(result.capitalGains.equitySTCGTax).toBe(20000);
     expect(result.vda.tax).toBe(60000);
+    expect(result.totalTaxLiability).toBe(83200);
   });
+
+  it.each(['resident', 'rnor', 'nonResident'] as const)(
+    'does not reduce special-rate VDA tax or reuse its exemption when VDA exceeds the limit for %s',
+    (residency) => {
+      const result = calculateTaxForRegime(
+        {
+          assessmentYear: 'FY2025-26',
+          ageCategory: 'below60',
+          residency,
+          capitalGains: { equitySTCG: 300000 },
+          vda: { gains: 500000 },
+        },
+        'new',
+      );
+      expect(result.capitalGains.equitySTCGTax).toBe(60000);
+      expect(result.vda.tax).toBe(150000);
+    },
+  );
 
   it('uses the configured basic exemption when calculating resident gains tax', () => {
     const config = structuredClone(getConfig('FY2025-26'));

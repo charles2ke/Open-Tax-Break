@@ -113,6 +113,30 @@ describe('parseAis', () => {
     expect(summary.warnings[0]).toContain('not income');
   });
 
+  it('classifies income described as paid by an employer or bank, but excludes taxpayer-paid items', () => {
+    const summary = parseAis(
+      [
+        'Information Description,Information Source,Amount Reported,TDS Deducted',
+        'Salary paid by employer,ACME LTD,1000000,100000',
+        'Interest paid by bank,EXAMPLE BANK,25000,2500',
+        'Rent paid by taxpayer,LANDLORD,120000,1200',
+      ].join('\n'),
+    );
+
+    expect(summary.records).toHaveLength(2);
+    expect(summary.totals).toMatchObject({ salary: 1000000, otherInterest: 25000 });
+    expect(summary.taxDeducted).toBe(103700);
+    expect(summary.warnings[0]).toContain('1 row');
+    const mismatches = reconcile(
+      { assessmentYear: 'FY2025-26', ageCategory: 'below60' },
+      { ais: summary },
+    );
+    expect(mismatches).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source: 'AIS', field: 'salary', reported: 1000000, severity: 'warning' }),
+      expect.objectContaining({ source: 'AIS', field: 'interest', reported: 25000, severity: 'warning' }),
+    ]));
+  });
+
   it('retains credits on distinct ignored rows with the same source and amount', () => {
     const summary = parseAis(
       [

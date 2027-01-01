@@ -245,7 +245,10 @@ export function calculateTaxForRegime(
   const slabs = regimeConfig.slabs[ageCategory];
   if (residency !== 'nonResident') {
     const basicExemption = slabs.find((bracket) => bracket.rate > 0)?.from ?? Infinity;
-    let remainingExemption = Math.max(0, basicExemption - taxableIncome);
+    let remainingExemption = Math.max(
+      0,
+      basicExemption - taxableIncome - (vdaIsSpecial ? vda.taxableGains : 0),
+    );
     // Apply the shortfall once, starting with the highest-rate eligible gains.
     const components = [
       {

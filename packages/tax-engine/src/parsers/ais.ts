@@ -55,7 +55,7 @@ interface IgnoredAisRecord {
 
 /** First match wins, so specific descriptions come before general ones. */
 const CATEGORY_PATTERNS: Array<[AisCategory | 'ignore', RegExp]> = [
-  ['ignore', /\bpurchase\b|cash (deposit|withdrawal)|remittance|\bpaid by\b/i],
+  ['ignore', /\bpurchase\b|cash (deposit|withdrawal)|remittance|\bpaid by (?:the )?(?:taxpayer|assessee)\b/i],
   ['vda', /virtual digital|crypto|\bvda\b|194-?s\b/i],
   ['savingsInterest', /interest.*saving|saving.*interest/i],
   ['otherInterest', /interest|194-?a\b/i],
