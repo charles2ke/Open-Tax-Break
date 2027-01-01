@@ -31,6 +31,7 @@ const ASSET_KINDS: { value: ForeignAssetKind; label: string }[] = [
 
 const ESOP_GAIN_SOURCES: { value: EsopShareGainSource | ''; label: string }[] = [
   { value: '', label: 'Select issuer' },
+  { value: 'indianListed', label: 'Indian listed shares' },
   { value: 'indianUnlisted', label: 'Indian unlisted shares' },
   { value: 'foreign', label: 'Foreign shares' },
 ];
@@ -74,18 +75,18 @@ export function ForeignIncomeSection({ form, onChange }: Props) {
             onChange={(gainSource) => updateEsop({ gainSource: gainSource || undefined })}
           />
           <NumberField
-            label="Gain on Shares Held up to 24 Months"
+            label="Short-Term Gain on Shares"
             example="₹40,000"
             value={form.esopRsu.shortTermGain}
             onChange={(v) => updateEsop({ shortTermGain: v })}
-            helpText="Sale value less the value already taxed on vesting. Taxed at slab rates. Indian unlisted-share gains are taxable even if you are a non-resident; foreign-share gains are included only for residents."
+            helpText="Sale value less the value already taxed on vesting. Short-term means up to 12 months for Indian listed shares and up to 24 months for unlisted shares. Indian listed shares use equity STCG rates; unlisted shares are taxed at slab rates. Indian gains are taxable even if you are a non-resident; foreign-share gains are included only for residents."
           />
           <NumberField
-            label="Gain on Shares Held over 24 Months"
+            label="Long-Term Gain on Shares"
             example="₹1,50,000"
             value={form.esopRsu.longTermGain}
             onChange={(v) => updateEsop({ longTermGain: v })}
-            helpText="Taxed under Section 112. Indian unlisted-share gains are taxable even if you are a non-resident; foreign-share gains are included only for residents."
+            helpText="Long-term means held more than 12 months for Indian listed shares and more than 24 months for unlisted shares. Indian listed shares use equity LTCG rates and the applicable exemption; unlisted shares use Section 112. Indian gains are taxable even if you are a non-resident; foreign-share gains are included only for residents."
           />
         </div>
       </div>

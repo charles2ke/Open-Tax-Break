@@ -26,11 +26,13 @@ export function buildItrRecommenderInput(
     (declared?.isResidentIndividual ?? true) &&
     (input.residency ?? 'resident') !== 'nonResident' &&
     !(presumptive.scheme === '44ADA' && (input.taxpayerType === 'huf' || declared?.isHuf === true));
-  const hasOtherBusiness = [
-    business?.regularProfitOrLoss,
-    business?.fnoProfitOrLoss,
-    business?.intradayProfitOrLoss,
-  ].some((amount) => Boolean(amount));
+  const hasOtherBusiness =
+    business?.hasTradingActivity === true ||
+    [
+      business?.regularProfitOrLoss,
+      business?.fnoProfitOrLoss,
+      business?.intradayProfitOrLoss,
+    ].some((amount) => Boolean(amount));
   const gains = input.capitalGains;
   const esop = input.esopRsu;
   const hasVda =

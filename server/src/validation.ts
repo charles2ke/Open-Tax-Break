@@ -48,7 +48,7 @@ const VALID_LOSS_KINDS = [
 ];
 const VALID_FOREIGN_INCOME_HEADS = ['salary', 'interest', 'dividend', 'other'];
 const VALID_FOREIGN_ASSET_KINDS = ['bank', 'equity', 'esopRsu', 'property', 'other'];
-const VALID_ESOP_GAIN_SOURCES = ['indianUnlisted', 'foreign'];
+const VALID_ESOP_GAIN_SOURCES = ['indianListed', 'indianUnlisted', 'foreign'];
 const FINANCIAL_YEAR_PATTERN = /^FY\d{4}-\d{2}$/;
 const MAX_TEXT_LENGTH = 200;
 const MAX_LIST_ENTRIES = 100;
@@ -349,6 +349,7 @@ function validateInvestorAndResidencyFields(input: Record<string, unknown>): voi
 
   const business = assertObject(input.businessIncome, 'businessIncome');
   if (business !== undefined) {
+    assertBoolean(business.hasTradingActivity, 'businessIncome.hasTradingActivity');
     for (const field of ['regularProfitOrLoss', 'fnoProfitOrLoss', 'intradayProfitOrLoss']) {
       assertFiniteNumber(business[field], `businessIncome.${field}`);
     }

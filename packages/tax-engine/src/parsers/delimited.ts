@@ -45,6 +45,11 @@ export function normaliseHeader(cell: string): string {
   return cell.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+/** Cumulative amounts "to date" or "till date" are not transaction-date metadata. */
+export function isTaxDateHeader(name: string): boolean {
+  return /\bdate\b/i.test(name.replace(/\b(?:up to|to|till) date\b/gi, ''));
+}
+
 export function toNumber(cell: string | undefined): number | undefined {
   if (cell === undefined) return undefined;
   const cleaned = cell.replace(/[₹$,\s]/g, '').replace(/^\((.*)\)$/, '-$1');

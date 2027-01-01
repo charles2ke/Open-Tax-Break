@@ -310,6 +310,32 @@ describe('calculateTaxForRegime', () => {
     },
   );
 
+  it.each(['resident', 'nonResident', 'rnor'] as const)(
+    'taxes Indian listed employer-share gains as equity capital gains for %s',
+    (residency) => {
+      const result = calculateTaxForRegime(
+        {
+          assessmentYear: 'FY2025-26',
+          ageCategory: 'below60',
+          residency,
+          esopRsu: {
+            gainSource: 'indianListed',
+            shortTermGain: 100000,
+            longTermGain: 200000,
+          },
+        },
+        'new',
+      );
+
+      expect(result.capitalGains.equitySTCG).toBe(100000);
+      expect(result.capitalGains.equitySTCGTax).toBe(20000);
+      expect(result.capitalGains.equityLTCG).toBe(200000);
+      expect(result.capitalGains.equityLTCGTax).toBe(9375);
+      expect(result.capitalGains.otherSTCGAddedToIncome).toBe(0);
+      expect(result.capitalGains.otherLTCG).toBe(0);
+    },
+  );
+
   it('includes unclassified employer-share gains for non-residents, but excludes explicit foreign gains', () => {
     const unclassifiedShareResult = calculateTaxForRegime(
       {

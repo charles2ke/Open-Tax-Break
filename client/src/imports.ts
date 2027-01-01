@@ -105,6 +105,7 @@ export function applyCapitalGainsImport(
     },
     business: {
       ...form.business,
+      hasTradingActivity: form.business.hasTradingActivity || hasFno || hasIntraday,
       ...(hasFno ? { fnoProfitOrLoss: fno } : {}),
       ...(hasIntraday ? { intradayProfitOrLoss: intraday } : {}),
     },
@@ -143,9 +144,9 @@ export function applyForm26ASSummary(form: FormState, summary: Form26ASSummary):
       : form.salary,
     otherIncome: {
       ...form.otherIncome,
-      otherInterest: summary.interestIncome,
-      dividendIncome: summary.dividendIncome,
-      otherIncome: summary.otherIncome,
+      otherInterest: summary.interestIncome || form.otherIncome.otherInterest,
+      dividendIncome: summary.dividendIncome || form.otherIncome.dividendIncome,
+      otherIncome: summary.otherIncome || form.otherIncome.otherIncome,
     },
     vda: {
       ...form.vda,

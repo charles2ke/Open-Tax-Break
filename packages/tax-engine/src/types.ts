@@ -106,6 +106,8 @@ export interface BusinessIncomeInput {
   fnoProfitOrLoss?: number;
   /** Net profit or loss from intraday equity trades (speculative business income). */
   intradayProfitOrLoss?: number;
+  /** Trading occurred even if offsetting F&O or intraday trades leave no net profit or loss. */
+  hasTradingActivity?: boolean;
 }
 
 /** Crypto and other virtual digital assets, taxed under Section 115BBH. */
@@ -157,19 +159,20 @@ export interface ForeignAssetEntry {
 }
 
 /** Employer share awards. */
-export type EsopShareGainSource = 'indianUnlisted' | 'foreign';
+export type EsopShareGainSource = 'indianListed' | 'indianUnlisted' | 'foreign';
 
 export interface EsopRsuInput {
   /** Value taxed as a salary perquisite on exercise or vesting. */
   perquisiteValue?: number;
   /**
-   * Whether the gains below are from Indian unlisted shares or foreign shares. If omitted, gains
-   * are conservatively treated as Indian unlisted shares for non-residents and RNORs.
+   * Whether the gains below are from Indian listed shares, Indian unlisted shares, or foreign
+   * shares. Listed-share gains use the equity capital-gains fields; if omitted, gains are
+   * conservatively treated as Indian unlisted shares for non-residents and RNORs.
    */
   gainSource?: EsopShareGainSource;
-  /** Gain on employer shares held for up to 24 months, taxed at slab rates. */
+  /** Short-term gain on employer shares; Indian listed shares use the equity STCG rate. */
   shortTermGain?: number;
-  /** Gain on employer shares held for more than 24 months (Section 112). */
+  /** Long-term gain on employer shares; Indian listed shares use the equity LTCG rate. */
   longTermGain?: number;
 }
 

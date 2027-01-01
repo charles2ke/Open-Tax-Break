@@ -25,6 +25,14 @@ export function BusinessIncomeSection({ form, onChange }: Props) {
         negative amount. An F&O or intraday report uploaded in the Capital gains step fills in the
         trading fields.
       </p>
+      <label className="flex items-center gap-2 text-sm text-slate-700">
+        <input
+          type="checkbox"
+          checked={business.hasTradingActivity ?? false}
+          onChange={(e) => update({ hasTradingActivity: e.target.checked })}
+        />
+        I traded F&O or intraday equity, even if the net result is zero.
+      </label>
       <div className="grid gap-4 sm:grid-cols-2">
         <NumberField
           label="Futures & Options Profit or Loss"

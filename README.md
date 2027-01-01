@@ -259,10 +259,15 @@ server creates a local SQLite database (see `DB_PATH`) with the required tables.
 - `POST /api/calculate` — accepts a full income + deductions payload and returns the tax
   breakdown for both regimes (capital gains included). If an authenticated admin has overridden the
   configuration for the assessment year, the override is used instead of the built-in defaults.
-  For employer-share gains, `esopRsu.gainSource` may be `indianUnlisted` or `foreign`. Legacy
-  payloads without a source remain accepted; their gains are conservatively treated as Indian
-  unlisted shares for non-residents and RNORs. A pre-filing warning asks users to select a source;
-  explicitly selecting `foreign` excludes those gains for non-residents and RNORs.
+  For employer-share gains, `esopRsu.gainSource` may be `indianListed`, `indianUnlisted` or
+  `foreign`. Indian listed-share gains use the listed-equity capital-gains fields; listed vesting
+  value does not imply foreign assets or unlisted shares. Legacy payloads without a source remain
+  accepted; their gains are conservatively treated as Indian unlisted shares for non-residents and
+  RNORs. A pre-filing warning asks users to select a source; explicitly selecting `foreign` excludes
+  those gains for non-residents and RNORs.
+  Set `businessIncome.hasTradingActivity` when F&O or intraday trading occurred even if offsetting
+  trades leave a zero net result. Broker imports retain this flag so trading activity still
+  requires ITR-3 rather than being omitted from ITR-1 or ITR-4.
 - `POST /api/compare-countries` — accepts `{ annualIncome, currency, countries?, usState? }` and
   returns the estimated tax and take-home pay on that salary in each country (all six by default),
   ranked by take-home pay. Amounts are converted with the `FX_RATES_PROVIDER` rates, and India uses

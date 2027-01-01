@@ -272,11 +272,11 @@ describe('generateItrJson', () => {
     expect(income.GrossTotIncome).toBe(Math.round(result.old.grossTotalIncome));
   });
 
-  it('exports RSU vesting perquisites as salary, including when there is no other salary', () => {
+  it.each([undefined, 'indianListed'] as const)('exports RSU vesting perquisites as salary with source %s, including when there is no other salary', (gainSource) => {
     const input: TaxCalculationInput = {
       ...INPUT,
       salary: undefined,
-      esopRsu: { perquisiteValue: 500000 },
+      esopRsu: { gainSource, perquisiteValue: 500000 },
     };
     const result = compareRegimes(input);
     const json = build({ input, result });
@@ -290,6 +290,27 @@ describe('generateItrJson', () => {
         result[result.recommendedRegime].taxableSalaryIncome -
           result[result.recommendedRegime].deductionsBreakdown.standardDeduction,
       ),
+    });
+  });
+
+  it('allows Indian listed-share vesting perquisites in otherwise eligible ITR-4 exports', () => {
+    const input: TaxCalculationInput = {
+      ...INPUT,
+      businessIncome: {
+        presumptive: { scheme: '44AD', digitalReceipts: 1000000 },
+      },
+      esopRsu: { gainSource: 'indianListed', perquisiteValue: 500000 },
+    };
+    const result = compareRegimes(input);
+    const json = build({
+      form: 'ITR-4',
+      input,
+      result,
+      taxesPaidBreakdown: { tds: input.taxAlreadyPaid ?? 0 },
+    });
+
+    expect(section(json, 'ITR.ITR4.ITR4_IncomeDeductions')).toMatchObject({
+      PerquisitesValue: 500000,
     });
   });
 

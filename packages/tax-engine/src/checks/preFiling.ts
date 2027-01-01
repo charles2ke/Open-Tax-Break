@@ -113,6 +113,9 @@ export function runPreFilingChecks(
   }
   const esopHasGains =
     (input.esopRsu?.shortTermGain ?? 0) > 0 || (input.esopRsu?.longTermGain ?? 0) > 0;
+  const hasForeignEsop =
+    input.esopRsu?.gainSource === 'foreign' &&
+    ((input.esopRsu.perquisiteValue ?? 0) > 0 || esopHasGains);
   if (input.esopRsu?.gainSource === undefined && esopHasGains) {
     add(
       'esop-gain-source',
@@ -124,10 +127,8 @@ export function runPreFilingChecks(
     (input.residency ?? 'resident') === 'resident' &&
     (input.foreignAssets ?? []).length === 0 &&
     ((input.foreignIncome ?? []).length > 0 ||
-      (input.esopRsu?.gainSource === 'foreign' &&
-        (input.esopRsu.perquisiteValue ?? 0) > 0) ||
-      (input.esopRsu?.gainSource !== 'indianUnlisted' &&
-        esopHasGains))
+      hasForeignEsop ||
+      (input.esopRsu?.gainSource === undefined && esopHasGains))
   ) {
     add('schedule-fa', 'warning', 'Foreign income or employer shares are entered but no foreign asset. Verify whether assets were held during the Schedule FA calendar reporting period and report any required assets.');
   }

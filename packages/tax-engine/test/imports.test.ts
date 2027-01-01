@@ -49,6 +49,19 @@ const matching: TaxCalculationInput = {
 };
 
 describe('parseAis', () => {
+  it.each(['TDS Transaction Date', 'TDS Date Of Deposit', 'TCS Transaction Date'])(
+    'excludes qualified date metadata %s without dropping cumulative amounts',
+    (dateHeader) => {
+      const summary = parseAis(
+        `Description,Amount,TDS Deducted To Date,${dateHeader}\nSalary,1000000,100000,20250101`,
+      );
+      expect(summary.taxDeducted).toBe(100000);
+      expect(parseAis(
+        `Description,Amount,${dateHeader}\nSalary,1000000,20250101`,
+      ).taxDeducted).toBe(0);
+    },
+  );
+
   it('ignores CSV TDS and TCS metadata regardless of column order', () => {
     const summary = parseAis([
       'Description,Amount,TDS Rate,TDS Deducted,TDS Section,TDS Date,TCS Collected,TCS Rate,TCS Section,TCS Date',
@@ -455,6 +468,20 @@ describe('runPreFilingChecks', () => {
       esopRsu: { gainSource: 'indianUnlisted', longTermGain: 200000 },
     });
     expect(found).not.toContain('schedule-fa');
+  });
+
+  it('does not treat Indian listed employer-share vesting or gains as foreign or unlisted', () => {
+    const found = ids({
+      ...matching,
+      esopRsu: {
+        gainSource: 'indianListed',
+        perquisiteValue: 100000,
+        longTermGain: 200000,
+      },
+    });
+    expect(found).not.toContain('schedule-fa');
+    expect(found).not.toContain('esop-unlisted-holding');
+    expect(found).not.toContain('esop-gain-source');
   });
 
   it('requests Schedule FA for foreign employer shares when the resident has no listed assets', () => {

@@ -310,6 +310,40 @@ describe('recommendItrForm', () => {
     },
   );
 
+  it('does not treat Indian listed employer-share vesting as foreign or unlisted', () => {
+    const input: TaxCalculationInput = {
+      assessmentYear: 'FY2025-26',
+      ageCategory: 'below60',
+      esopRsu: { gainSource: 'indianListed', perquisiteValue: 500000 },
+    };
+    const facts = buildItrRecommenderInput(input, calculateTaxForRegime(input, 'new'));
+    expect(facts.hasForeignAssetsOrIncome).toBe(false);
+    expect(facts.hasUnlistedEquityShares).toBe(false);
+    expect(recommendItrForm(facts).recommendedForm).toBe('ITR-1');
+
+    const withPresumptiveIncome = {
+      ...input,
+      businessIncome: {
+        presumptive: { scheme: '44AD' as const, digitalReceipts: 1000000 },
+      },
+    };
+    const presumptiveFacts = buildItrRecommenderInput(
+      withPresumptiveIncome,
+      calculateTaxForRegime(withPresumptiveIncome, 'new'),
+    );
+    expect(recommendItrForm(presumptiveFacts).recommendedForm).toBe('ITR-4');
+
+    const withSale = {
+      ...input,
+      esopRsu: { ...input.esopRsu, longTermGain: 200000 },
+    };
+    const saleFacts = buildItrRecommenderInput(
+      withSale,
+      calculateTaxForRegime(withSale, 'new'),
+    );
+    expect(recommendItrForm(saleFacts).recommendedForm).toBe('ITR-2');
+  });
+
   it('recommends ITR-3 for business/profession income without presumptive taxation', () => {
     const result = recommendItrForm({ hasBusinessOrProfessionIncome: true });
     expect(result.recommendedForm).toBe('ITR-3');

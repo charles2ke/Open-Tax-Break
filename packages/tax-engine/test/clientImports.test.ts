@@ -3,6 +3,11 @@ import {
   calculateTaxForRegime,
   buildItrRecommenderInput,
   recommendItrForm,
+  parseAis,
+  parseCapitalGainsStatement,
+  parseForm26AS,
+  compareRegimes,
+  generateItrJson,
   reconcile,
 } from '../src';
 import {
@@ -20,6 +25,53 @@ import { applyForm16 } from '../../../client/src/components/Form16Upload';
 import { applyAis } from '../../../client/src/components/AisUpload';
 import type { AisSummary, CapitalGainsStatementSummary, Form16Summary, Form26ASSummary } from '../src';
 import type { FormState } from '../../../client/src/formTypes';
+
+describe('import activity and absent income', () => {
+  it('preserves AIS income and manual other income when Form 26AS has no matching totals', () => {
+    const original = {
+      ...initialFormState,
+      otherIncome: { ...initialFormState.otherIncome, otherIncome: 8000 },
+    };
+    const ais = parseAis('Description,Amount\nInterest,25000\nDividend,10000');
+    const form26as = parseForm26AS('192^1000000^100000');
+    const aisFirst = applyForm26ASSummary(applyAis(original, ais), form26as);
+    const form26asFirst = applyAis(applyForm26ASSummary(original, form26as), ais);
+    expect(aisFirst.otherIncome).toEqual(form26asFirst.otherIncome);
+    expect(aisFirst.otherIncome).toMatchObject({
+      otherInterest: 25000, dividendIncome: 10000, otherIncome: 8000,
+    });
+    const reported = applyForm26ASSummary(aisFirst, {
+      ...form26as, interestIncome: 30000, dividendIncome: 12000, otherIncome: 9000,
+    });
+    expect(reported.otherIncome).toMatchObject({
+      otherInterest: 30000, dividendIncome: 12000, otherIncome: 9000,
+    });
+  });
+
+  it.each(['F&O', 'Intraday'])('retains offsetting %s business activity through input and export', (kind) => {
+    const summary = parseCapitalGainsStatement(
+      `Symbol,Asset Type,Gain\nA,${kind},50000\nB,${kind},-50000`,
+    );
+    const form = applyCapitalGainsImport(initialFormState, summary);
+    expect(form.business.hasTradingActivity).toBe(true);
+    expect(form.business.fnoProfitOrLoss).toBe(0);
+    expect(form.business.intradayProfitOrLoss).toBe(0);
+    const input = toTaxCalculationInput(form);
+    expect(input.businessIncome?.hasTradingActivity).toBe(true);
+    const result = compareRegimes(input);
+    expect(recommendItrForm(buildItrRecommenderInput(input, result.new)).recommendedForm).toBe('ITR-3');
+    for (const form of ['ITR-1', 'ITR-4'] as const) {
+      expect(() => generateItrJson({
+        form, input, result, assessmentYear: input.assessmentYear,
+        taxpayer: { pan: 'ABCDE1234F', lastName: 'Kumar', dateOfBirth: '1990-01-01', place: 'Delhi' },
+      })).toThrow('cannot report');
+    }
+    const unrelated = applyCapitalGainsImport(form, statement('equity', {
+      equitySTCG: 100, equityLTCG: 0, otherSTCG: 0, otherLTCG: 0,
+    }));
+    expect(unrelated.business.hasTradingActivity).toBe(true);
+  });
+});
 
 function statement(
   assetClass: 'equity' | 'other',
@@ -67,6 +119,13 @@ describe('client statement imports', () => {
         ...initialFormState.esopRsu,
         gainSource: 'foreign',
         longTermGain: 1,
+      }),
+    ).toBe(false);
+    expect(
+      hasUnclassifiedEsopShares({
+        ...initialFormState.esopRsu,
+        gainSource: 'indianListed',
+        perquisiteValue: 1,
       }),
     ).toBe(false);
   });

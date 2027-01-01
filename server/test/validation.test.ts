@@ -177,7 +177,7 @@ describe('validateTaxCalculationInput investor and residency fields', () => {
     const input = {
       ...base,
       residency: 'rnor',
-      businessIncome: { fnoProfitOrLoss: -50000 },
+      businessIncome: { fnoProfitOrLoss: -50000, hasTradingActivity: true },
       vda: { gains: 1000 },
       broughtForwardLosses: [{ incurredIn: 'FY2023-24', kind: 'business', amount: 10 }],
       foreignIncome: [{ country: 'US', head: 'dividend', amount: 100, taxPaid: 25 }],
@@ -196,9 +196,18 @@ describe('validateTaxCalculationInput investor and residency fields', () => {
     expect(validateTaxCalculationInput(input).esopRsu).toEqual(input.esopRsu);
   });
 
+  it('accepts Indian listed employer-share gains', () => {
+    const input = {
+      ...base,
+      esopRsu: { gainSource: 'indianListed', longTermGain: 100 },
+    };
+    expect(validateTaxCalculationInput(input)).toEqual(input);
+  });
+
   it.each([
     { residency: 'tourist' },
     { businessIncome: { fnoProfitOrLoss: Number.NaN } },
+    { businessIncome: { hasTradingActivity: 'true' } },
     { businessIncome: { presumptive: { scheme: '44AE' } } },
     { vda: { gains: -1 } },
     { capitalGains: { shortTermLoss: -1 } },

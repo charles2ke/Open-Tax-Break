@@ -151,10 +151,12 @@ export function calculateTaxForRegime(
     foreignIncome.filter(matches).reduce((sum, entry) => sum + Math.max(0, entry.amount), 0);
   const foreignSalary = foreignTotal((entry) => entry.head === 'salary');
   const foreignOther = foreignTotal((entry) => entry.head !== 'salary');
-  // Indian unlisted shares remain within India's tax net regardless of residency. Foreign gains
-  // are included only for residents; an omitted source is conservatively treated as Indian.
+  // Indian listed and unlisted shares remain within India's tax net regardless of residency.
+  // Foreign gains are included only for residents; an omitted source is conservatively treated
+  // as Indian.
   const esopGainIsTaxable =
     input.esopRsu?.gainSource !== 'foreign' || residency === 'resident';
+  const esopGainsAreListed = input.esopRsu?.gainSource === 'indianListed';
   const esopShortTermGain = esopGainIsTaxable
     ? Math.max(0, input.esopRsu?.shortTermGain ?? 0)
     : 0;
@@ -183,10 +185,18 @@ export function calculateTaxForRegime(
       otherSources: incomeHeads.otherIncomeTotal + foreignOther,
       business: business.nonSpeculativeTotal,
       speculative: business.speculativeTotal,
-      equitySTCG: Math.max(0, input.capitalGains?.equitySTCG ?? 0),
-      otherSTCG: Math.max(0, input.capitalGains?.otherSTCG ?? 0) + esopShortTermGain,
-      equityLTCG: Math.max(0, input.capitalGains?.equityLTCG ?? 0),
-      otherLTCG: Math.max(0, input.capitalGains?.otherLTCG ?? 0) + esopLongTermGain,
+      equitySTCG:
+        Math.max(0, input.capitalGains?.equitySTCG ?? 0) +
+        (esopGainsAreListed ? esopShortTermGain : 0),
+      otherSTCG:
+        Math.max(0, input.capitalGains?.otherSTCG ?? 0) +
+        (esopGainsAreListed ? 0 : esopShortTermGain),
+      equityLTCG:
+        Math.max(0, input.capitalGains?.equityLTCG ?? 0) +
+        (esopGainsAreListed ? esopLongTermGain : 0),
+      otherLTCG:
+        Math.max(0, input.capitalGains?.otherLTCG ?? 0) +
+        (esopGainsAreListed ? 0 : esopLongTermGain),
     },
     shortTermLoss: input.capitalGains?.shortTermLoss ?? 0,
     longTermLoss: input.capitalGains?.longTermLoss ?? 0,

@@ -1,5 +1,5 @@
 import { CapitalGainsInput } from '../types';
-import { detectDelimiter, normaliseHeader, splitCsvLine, toNumber } from './delimited';
+import { detectDelimiter, isTaxDateHeader, normaliseHeader, splitCsvLine, toNumber } from './delimited';
 
 /**
  * Parser for the capital gains / realised profit-and-loss statements that brokers hand out at the
@@ -192,7 +192,8 @@ function mapColumns(headers: string[], patterns: CapitalGainsColumnPattern[]): C
     if (map[field] === undefined) {
       const index = headers.findIndex((header, i) =>
         !used.has(i) &&
-        !(field === 'tds' && /\b(rate|percentage|percent|pct)\b/.test(header)) &&
+        !(field === 'tds' &&
+          (/\b(rate|percentage|percent|pct)\b/.test(header) || isTaxDateHeader(header))) &&
         pattern.test(header),
       );
       if (index !== -1) {

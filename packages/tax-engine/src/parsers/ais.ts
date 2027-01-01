@@ -8,7 +8,7 @@
  * positions, and reports what it could not read.
  */
 
-import { detectDelimiter, normaliseHeader, splitCsvLine, toNumber } from './delimited';
+import { detectDelimiter, isTaxDateHeader, normaliseHeader, splitCsvLine, toNumber } from './delimited';
 
 export type AisCategory =
   | 'salary'
@@ -98,7 +98,12 @@ const TAX_NON_AMOUNT_FIELD =
 function readTaxAmounts(entries: Array<[string, string]>): TaxAmounts {
   const amounts: TaxAmounts = {};
   for (const [name, value] of entries) {
-    if (!value || TAX_RATE_METADATA.test(name) || TAX_NON_AMOUNT_FIELD.test(name)) continue;
+    if (
+      !value ||
+      TAX_RATE_METADATA.test(name) ||
+      TAX_NON_AMOUNT_FIELD.test(name) ||
+      isTaxDateHeader(name)
+    ) continue;
     const field = fieldOf(name);
     if (field === 'tds') amounts.tds = toNumber(value) ?? amounts.tds;
     if (field === 'tcs') amounts.tcs = toNumber(value) ?? amounts.tcs;

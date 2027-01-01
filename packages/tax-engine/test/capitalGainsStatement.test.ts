@@ -20,6 +20,19 @@ const US_1099B = [
 ].join('\n');
 
 describe('parseCapitalGainsStatement', () => {
+  it.each(['TDS Deducted', 'TDS Deducted To Date', 'TDS Deducted Till Date'])(
+    'skips TDS dates and reads %s',
+    (amountHeader) => {
+      const summary = parseCapitalGainsStatement(
+        `Coin,Gain,TDS Transaction Date,${amountHeader}\nBTC,50000,20250101,1500`,
+      );
+      expect(summary.vda.tdsDeducted).toBe(1500);
+      expect(parseCapitalGainsStatement(
+        'Coin,Gain,TDS Date\nBTC,50000,20250101',
+      ).vda.tdsDeducted).toBe(0);
+    },
+  );
+
   it('buckets an Indian tradewise statement into equity STCG and LTCG', () => {
     const summary = parseCapitalGainsStatement(ZERODHA_TRADEWISE);
 

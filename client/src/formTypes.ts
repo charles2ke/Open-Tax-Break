@@ -75,6 +75,7 @@ export interface FormState {
     regularProfitOrLoss: number;
     fnoProfitOrLoss: number;
     intradayProfitOrLoss: number;
+    hasTradingActivity?: boolean;
   };
   vda: {
     gains: number;
