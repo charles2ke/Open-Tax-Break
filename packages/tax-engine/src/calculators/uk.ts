@@ -200,13 +200,25 @@ export function calculateUkTax(input: UkTaxCalculationInput): InternationalTaxRe
   const nonSavingsIncome = round2(nonSavingsBeforeRelief - pensionRelief);
 
   const adjustedNetIncome = round2(Math.max(0, grossIncome - pensionRelief - giftAidDonations));
-  const personalAllowance = round2(
-    Math.max(
-      0,
-      ukPersonalAllowance(adjustedNetIncome) -
-        (marriageAllowance === 'transfer' ? MARRIAGE_ALLOWANCE_TRANSFER : 0),
-    ),
+  const fullPersonalAllowance = round2(ukPersonalAllowance(adjustedNetIncome));
+  const transferredPersonalAllowance = round2(
+    Math.max(0, fullPersonalAllowance - MARRIAGE_ALLOWANCE_TRANSFER),
   );
+  const transferTaxableNonSavings = round2(
+    Math.max(0, nonSavingsIncome - transferredPersonalAllowance),
+  );
+  const transferTaxableIncome = round2(
+    Math.max(0, nonSavingsIncome + savingsInterest + dividendIncome - transferredPersonalAllowance),
+  );
+  // Test the transferor's rate bands after the proposed reduction, not before it.
+  const canTransferMarriageAllowance =
+    marriageAllowance === 'transfer' &&
+    transferTaxableIncome <= BASIC_RATE_LIMIT + giftAidDonations &&
+    (!scottishTaxpayer ||
+      transferTaxableNonSavings <= SCOTTISH_INTERMEDIATE_LIMIT + giftAidDonations);
+  const personalAllowance = canTransferMarriageAllowance
+    ? transferredPersonalAllowance
+    : fullPersonalAllowance;
 
   // The allowance is set against non-savings income first, then savings, then dividends.
   const allowanceOnNonSavings = Math.min(personalAllowance, nonSavingsIncome);

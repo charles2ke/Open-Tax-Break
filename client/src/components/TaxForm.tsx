@@ -16,7 +16,7 @@ import { SalarySection } from './SalarySection';
 import { HousePropertySection } from './HousePropertySection';
 import { OtherIncomeSection } from './OtherIncomeSection';
 import { DeductionsSection } from './DeductionsSection';
-import { CapitalGainsSection } from './CapitalGainsSection';
+import { CapitalGainsSection, updateVdaReviewStatus } from './CapitalGainsSection';
 import { Form26ASUpload } from './Form26ASUpload';
 import { Form16Upload } from './Form16Upload';
 import { AisUpload } from './AisUpload';
@@ -60,6 +60,7 @@ import {
   toSingaporeTaxCalculationInput,
 } from './SingaporeSection';
 import type { SingaporeFormState } from './SingaporeSection';
+import type { VdaReviewStatus } from './VdaSection';
 
 const INDIA_STEP_TITLES = [
   'Basic info',
@@ -107,6 +108,11 @@ export function TaxForm({
       : initialFormState,
   );
   const [sources, setSources] = useState<ReconciliationSources>({});
+  const [uploadedForm16Years, setUploadedForm16Years] = useState<string[]>([]);
+  const [vdaReviewStatus, setVdaReviewStatus] = useState<VdaReviewStatus>({
+    gainLossTotals: false,
+    saleConsideration: false,
+  });
   const [showEsopSourceError, setShowEsopSourceError] = useState(false);
   const [country, setCountry] = useState<TaxCountry>(initialCountry ?? 'india');
   const [step, setStep] = useState(0);
@@ -157,6 +163,13 @@ export function TaxForm({
               <CapitalGainsSection
                 form={form}
                 onChange={handleChange}
+                reviewStatus={vdaReviewStatus}
+                onReviewConfirmed={() =>
+                  setVdaReviewStatus({ gainLossTotals: false, saleConsideration: false })
+                }
+                onReviewStatusChange={(summary) =>
+                  setVdaReviewStatus((status) => updateVdaReviewStatus(status, summary))
+                }
                 onPendingChange={(token, pending) =>
                   updateStatementReadPending('india-capital-gains', token, pending)
                 }
@@ -165,7 +178,16 @@ export function TaxForm({
           case 6:
             return <BusinessIncomeSection form={form} onChange={handleChange} />;
           case 7:
-            return <VdaSection form={form} onChange={handleChange} />;
+            return (
+              <VdaSection
+                form={form}
+                onChange={handleChange}
+                reviewStatus={vdaReviewStatus}
+                onReviewConfirmed={() =>
+                  setVdaReviewStatus({ gainLossTotals: false, saleConsideration: false })
+                }
+              />
+            );
           case 8:
             return <ForeignIncomeSection form={form} onChange={handleChange} />;
           case 9:
@@ -174,8 +196,21 @@ export function TaxForm({
             return (
               <>
                 <Form16Upload
+                  assessmentYear={form.assessmentYear}
+                  summary={sources.form16 ?? null}
+                  historicalFinancialYears={uploadedForm16Years}
                   onChange={handleChange}
-                  onImport={(form16) => setSources((s) => ({ ...s, form16 }))}
+                  onImport={(form16) => {
+                    const financialYear = form16.financialYear;
+                    if (financialYear) {
+                      setUploadedForm16Years((years) =>
+                        years.includes(financialYear)
+                          ? years
+                          : [...years, financialYear],
+                      );
+                    }
+                    setSources((s) => ({ ...s, form16 }));
+                  }}
                   onPendingChange={(token, pending) =>
                     updateStatementReadPending('form16', token, pending)
                   }
@@ -245,7 +280,18 @@ export function TaxForm({
       title,
       content: <SingaporeSection form={singaporeForm} onChange={setSingaporeForm} step={index} />,
     }));
-  }, [country, form, sources, irelandForm, netherlandsForm, ukForm, usForm, singaporeForm]);
+  }, [
+    country,
+    form,
+    sources,
+    uploadedForm16Years,
+    vdaReviewStatus,
+    irelandForm,
+    netherlandsForm,
+    ukForm,
+    usForm,
+    singaporeForm,
+  ]);
 
   const currentStep = Math.min(step, steps.length - 1);
   const isLastStep = currentStep === steps.length - 1;

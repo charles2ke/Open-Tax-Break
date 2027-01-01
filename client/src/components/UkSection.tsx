@@ -254,7 +254,8 @@ export function UkSection({ form, onChange, step }: Props) {
               </select>
               <span className="mt-1 block text-xs text-slate-500">
                 Moves £1,260 of the personal allowance between spouses, worth up to £252. The
-                receiver must not pay higher rate tax.
+                calculator checks this person's rate-band eligibility; your spouse must also
+                qualify.
               </span>
             </label>
           </div>

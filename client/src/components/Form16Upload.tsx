@@ -8,13 +8,23 @@ import { FileUploadCard } from './FileUploadCard';
 import { ImportSummary } from './ImportSummary';
 
 interface Props {
+  assessmentYear: AssessmentYear;
+  summary: Form16Summary | null;
+  historicalFinancialYears: string[];
   onChange: (updater: (form: FormState) => FormState) => void;
   onImport: (summary: Form16Summary) => void;
   onPendingChange: StatementReadPendingChange;
 }
 
-function supportedYear(summary: Form16Summary): AssessmentYear | undefined {
-  return listAssessmentYears().find((year) => year === summary.financialYear);
+export function form16YearMismatchWarning(
+  financialYear: string | undefined,
+  selectedYear: AssessmentYear,
+): string | undefined {
+  if (!financialYear || financialYear === selectedYear) return undefined;
+  const isSupported = listAssessmentYears().some((year) => year === financialYear);
+  return isSupported
+    ? `This Form 16 is for ${financialYear}, but the selected financial year is ${selectedYear}. The selected year was left unchanged.`
+    : `This Form 16 is for ${financialYear}, which is not supported and differs from the selected financial year ${selectedYear}. The selected year was left unchanged.`;
 }
 
 export function applyForm16(form: FormState, summary: Form16Summary): FormState {
@@ -31,7 +41,6 @@ export function applyForm16(form: FormState, summary: Form16Summary): FormState 
   const { deductions } = form;
   return {
     ...form,
-    assessmentYear: supportedYear(summary) ?? form.assessmentYear,
     // The exempt HRA stays in: the calculator works it out from the rent, and only for the old
     // regime.
     salary: salaryIsEmpty
@@ -54,17 +63,25 @@ export function applyForm16(form: FormState, summary: Form16Summary): FormState 
   };
 }
 
-export function Form16Upload({ onChange, onImport, onPendingChange }: Props) {
-  const [summary, setSummary] = useState<Form16Summary | null>(null);
+export function Form16Upload({
+  assessmentYear,
+  summary,
+  historicalFinancialYears,
+  onChange,
+  onImport,
+  onPendingChange,
+}: Props) {
   const [password, setPassword] = useState('');
   const [needsPassword, setNeedsPassword] = useState(false);
 
-  const warnings = summary ? [...summary.warnings] : [];
-  if (summary?.financialYear && !supportedYear(summary)) {
-    warnings.push(
-      `This Form 16 is for ${summary.financialYear}, which is not supported, so the year above was left unchanged.`,
-    );
-  }
+  const uploadedYears = new Set([
+    ...historicalFinancialYears,
+    ...(summary?.financialYear ? [summary.financialYear] : []),
+  ]);
+  const warnings = [...uploadedYears]
+    .map((year) => form16YearMismatchWarning(year, assessmentYear))
+    .filter((warning): warning is string => warning !== undefined);
+  if (summary) warnings.push(...summary.warnings);
 
   return (
     <FileUploadCard
@@ -79,7 +96,6 @@ export function Form16Upload({ onChange, onImport, onPendingChange }: Props) {
       accept=".pdf,.txt,application/pdf,text/plain"
       onPendingChange={onPendingChange}
       onFile={async (file, isCurrent, isMounted) => {
-        setSummary(null);
         let text: string;
         if (/\.txt$/i.test(file.name)) {
           text = await file.text();
@@ -99,10 +115,9 @@ export function Form16Upload({ onChange, onImport, onPendingChange }: Props) {
         }
         const parsed = parseForm16Text(text);
         if (!isCurrent()) return;
-        onChange((form) => applyForm16(form, parsed));
         onImport(parsed);
+        onChange((form) => applyForm16(form, parsed));
         if (isMounted()) {
-          setSummary(parsed);
           setPassword('');
           setNeedsPassword(false);
         }

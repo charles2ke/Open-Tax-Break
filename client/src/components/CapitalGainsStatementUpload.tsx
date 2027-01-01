@@ -30,6 +30,13 @@ export function CapitalGainsStatementUpload({ variant, onImport, onPendingChange
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const { isReading, beginRead, finishRead, isMounted } = useStatementRead(onPendingChange);
+  const hasVdaManualReview = summary?.trades.some(
+    (trade) =>
+      trade.assetClass === 'vda' &&
+      (trade.grossProceedsReported !== true ||
+        trade.acquisitionCostReported !== true ||
+        trade.gainNeedsManualReview === true),
+  );
 
   const handleFile = async (file: File) => {
     const isCurrent = beginRead();
@@ -153,14 +160,19 @@ export function CapitalGainsStatementUpload({ variant, onImport, onPendingChange
                     {formatAmount(summary.trading.intraday, summary.currency)}
                   </li>
                 )}
-                {summary.vda.saleConsideration > 0 && (
-                  <li>
-                    Crypto → Crypto step: gains{' '}
-                    {formatAmount(summary.vda.gains, summary.currency)}, losses{' '}
-                    {formatAmount(summary.vda.losses, summary.currency)}, TDS{' '}
-                    {formatAmount(summary.vda.tdsDeducted, summary.currency)}
-                  </li>
-                )}
+                {summary.trades.some((trade) => trade.assetClass === 'vda') &&
+                  (hasVdaManualReview ? (
+                    <li>
+                      Crypto → Crypto step: TDS{' '}
+                      {formatAmount(summary.vda.tdsDeducted, summary.currency)}
+                    </li>
+                  ) : (
+                    <li>
+                      Crypto → Crypto step: gains {formatAmount(summary.vda.gains, summary.currency)},
+                      losses {formatAmount(summary.vda.losses, summary.currency)}, TDS{' '}
+                      {formatAmount(summary.vda.tdsDeducted, summary.currency)}
+                    </li>
+                  ))}
               </>
             ) : (
               <>
@@ -169,11 +181,16 @@ export function CapitalGainsStatementUpload({ variant, onImport, onPendingChange
               </>
             )}
           </ul>
-          {summary.warnings.map((warning) => (
-            <p key={warning} className="text-amber-700">
-              {warning}
-            </p>
-          ))}
+          {summary.warnings
+            .filter(
+              (warning) =>
+                !hasVdaManualReview || !warning.toLowerCase().includes('vda gain/loss totals'),
+            )
+            .map((warning) => (
+              <p key={warning} className="text-amber-700">
+                {warning}
+              </p>
+            ))}
           <p className="text-slate-500">
             {variant === 'india'
               ? 'Losses are shown as negative amounts and moved to the loss fields. Check the totals against your statement before filing; indexation is not applied.'

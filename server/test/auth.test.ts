@@ -37,6 +37,10 @@ class Browser {
     this.cookies.set(name, value);
   }
 
+  getCookie(name: string) {
+    return this.cookies.get(name);
+  }
+
   async request(method: string, path: string, body?: unknown) {
     if (method !== 'GET' && !this.cookies.has('tax_break_csrf')) await this.request('GET', '/health');
     const response = await fetch(`${baseUrl}/api${path}`, {
@@ -236,6 +240,138 @@ describe('email verification', () => {
     expect((await browser.request('POST', '/auth/verify-email', { token })).status).toBe(200);
     expect((await browser.request('GET', '/auth/me')).body.user.emailVerified).toBe(true);
     expect((await browser.request('POST', '/auth/verify-email', { token })).status).toBe(400);
+  });
+
+  it('preserves MFA when confirmation uses the original enrollment session', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const token = lastToken();
+    await browser.enableMfa();
+    expect((await browser.request('POST', '/auth/verify-email', { token })).status).toBe(200);
+    expect((await browser.request('GET', '/auth/me')).body.user).toMatchObject({
+      emailVerified: true, mfaEnabled: true,
+    });
+  });
+
+  it('requires an out-of-session owner to reclaim and revokes pre-verification access', async () => {
+    const squatter = new Browser();
+    await squatter.signup();
+    const verifyToken = lastToken();
+    const { recoveryCodes } = await squatter.enableMfa();
+    const pending = new Browser();
+    await pending.login(OLD_PASSWORD);
+    await pending.request('POST', '/auth/forgot-password', { email: EMAIL });
+    const oldResetToken = lastToken();
+    const owner = new Browser();
+    expect((await owner.request('POST', '/auth/verify-email', { token: verifyToken })).body.code)
+      .toBe('PASSWORD_REQUIRED');
+    expect((await owner.request('POST', '/auth/verify-email', {
+      token: verifyToken, password: 'short',
+    })).status).toBe(400);
+    expect((await owner.request('POST', '/auth/verify-email', {
+      token: verifyToken, password: OLD_PASSWORD,
+    })).status).toBe(400);
+    expect((await owner.request('POST', '/auth/verify-email', {
+      token: verifyToken, password: NEW_PASSWORD,
+    })).status).toBe(200);
+    expect((await owner.request('POST', '/auth/verify-email', {
+      token: verifyToken, password: NEW_PASSWORD,
+    })).status).toBe(400);
+    expect((await owner.request('POST', '/auth/reset-password', {
+      token: oldResetToken, password: OLD_PASSWORD,
+    })).status).toBe(400);
+    expect((await squatter.request('GET', '/auth/me')).status).toBe(401);
+    expect((await pending.request('POST', '/auth/mfa/verify', { code: recoveryCodes[0] })).status)
+      .toBe(401);
+    expect((await owner.login(OLD_PASSWORD)).status).toBe(400);
+    expect((await owner.login(NEW_PASSWORD)).body.user).toMatchObject({
+      emailVerified: true, mfaEnabled: false,
+    });
+    expect(findUserByEmail(EMAIL)).toMatchObject({
+      mfa_secret: null, mfa_last_step: 0, mfa_recovery_codes: null,
+      mfa_failed_attempts: 0, mfa_locked_until: null, enrollment_binding: null,
+    });
+  });
+
+  it('does not trust another authenticated session or a legacy account without a binding', async () => {
+    const enrollment = new Browser();
+    await enrollment.signup();
+    const token = lastToken();
+    const other = new Browser();
+    await other.login(OLD_PASSWORD);
+    expect((await other.request('POST', '/auth/verify-email', { token })).body.code)
+      .toBe('PASSWORD_REQUIRED');
+    getDb().prepare('UPDATE users SET enrollment_binding = NULL WHERE email = ?').run(EMAIL);
+    expect((await enrollment.request('POST', '/auth/verify-email', { token })).body.code)
+      .toBe('PASSWORD_REQUIRED');
+    expect((await enrollment.request('POST', '/auth/verify-email', {
+      token, password: NEW_PASSWORD,
+    })).status).toBe(200);
+  });
+
+  it('requires reclaim after logout and clears an unfinished MFA setup', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const token = lastToken();
+    const copiedSession = browser.getCookie('tax_break_token')!;
+    const copiedBinding = browser.getCookie('tax_break_enrollment')!;
+    await browser.request('POST', '/auth/mfa/setup', { password: OLD_PASSWORD });
+    await browser.request('POST', '/auth/logout');
+    const copiedBrowser = new Browser();
+    copiedBrowser.setCookie('tax_break_token', copiedSession);
+    copiedBrowser.setCookie('tax_break_enrollment', copiedBinding);
+    expect((await copiedBrowser.request('POST', '/auth/verify-email', { token })).body.code)
+      .toBe('PASSWORD_REQUIRED');
+    await browser.login(OLD_PASSWORD);
+    expect((await browser.request('POST', '/auth/verify-email', { token })).body.code)
+      .toBe('PASSWORD_REQUIRED');
+    expect((await browser.request('POST', '/auth/verify-email', {
+      token, password: NEW_PASSWORD,
+    })).status).toBe(200);
+    expect(findUserByEmail(EMAIL)).toMatchObject({
+      mfa_enabled: 0, mfa_secret: null, mfa_recovery_codes: null,
+    });
+    expect((await browser.request('GET', '/auth/me')).status).toBe(401);
+  });
+
+  it('allows only one concurrent use of a verification link', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const token = lastToken();
+    const owner = new Browser();
+    await owner.request('GET', '/health');
+    const responses = await Promise.all([
+      owner.request('POST', '/auth/verify-email', { token, password: NEW_PASSWORD }),
+      owner.request('POST', '/auth/verify-email', { token, password: NEW_PASSWORD }),
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 400]);
+  });
+
+  it('permits only one concurrent reclaim or reset and invalidates the other link', async () => {
+    const squatter = new Browser();
+    await squatter.signup();
+    const verifyToken = lastToken();
+    const owner = new Browser();
+    await owner.request('POST', '/auth/forgot-password', { email: EMAIL });
+    const resetToken = lastToken();
+    const [verification, reset] = await Promise.all([
+      owner.request('POST', '/auth/verify-email', { token: verifyToken, password: NEW_PASSWORD }),
+      owner.request('POST', '/auth/reset-password', { token: resetToken, password: NEW_PASSWORD }),
+    ]);
+    expect([verification.status, reset.status].sort()).toEqual([200, 400]);
+    expect((await squatter.request('GET', '/auth/me')).status).toBe(401);
+  });
+
+  it('does not use expired or wrong-purpose links to start a reclaim', async () => {
+    const browser = new Browser();
+    await browser.signup();
+    const verifyToken = lastToken();
+    await browser.request('POST', '/auth/forgot-password', { email: EMAIL });
+    const resetToken = lastToken();
+    const owner = new Browser();
+    expect((await owner.request('POST', '/auth/verify-email', { token: resetToken })).status).toBe(400);
+    getDb().prepare('UPDATE email_tokens SET expires_at = 1').run();
+    expect((await owner.request('POST', '/auth/verify-email', { token: verifyToken })).status).toBe(400);
   });
 
   it('does not email a calculation to an unconfirmed address', async () => {

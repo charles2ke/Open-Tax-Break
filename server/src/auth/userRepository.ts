@@ -19,6 +19,7 @@ export interface UserRecord {
   mfa_recovery_codes: string | null;
   mfa_failed_attempts: number;
   mfa_locked_until: number | null;
+  enrollment_binding: string | null;
   created_at: string;
 }
 
@@ -40,10 +41,6 @@ export function toPublicUser(user: UserRecord): PublicUser {
   };
 }
 
-export function markEmailVerified(id: number): void {
-  getDb().prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(id);
-}
-
 /** Sets a new password, ends sessions and removes MFA from previously unverified accounts. */
 export function resetPassword(id: number, passwordHash: string): void {
   getDb()
@@ -56,6 +53,7 @@ export function resetPassword(id: number, passwordHash: string): void {
          mfa_failed_attempts = CASE WHEN email_verified = 0 THEN 0 ELSE mfa_failed_attempts END,
          mfa_locked_until = CASE WHEN email_verified = 0 THEN NULL ELSE mfa_locked_until END,
          mfa_setup_session = NULL, mfa_setup_challenge = NULL, mfa_setup_expires = NULL,
+         enrollment_binding = NULL,
          token_version = token_version + 1
        WHERE id = ?`,
     )
@@ -72,10 +70,15 @@ export function findUserById(id: number): UserRecord | undefined {
   return getDb().prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRecord | undefined;
 }
 
-export function createUser(email: string, passwordHash: string, role: 'user' | 'admin' = 'user'): UserRecord {
+export function createUser(
+  email: string,
+  passwordHash: string,
+  role: 'user' | 'admin' = 'user',
+  enrollmentBinding?: string,
+): UserRecord {
   const result = getDb()
-    .prepare('INSERT INTO users (email, password_hash, role) VALUES (?, ?, ?)')
-    .run(email.toLowerCase(), passwordHash, role);
+    .prepare('INSERT INTO users (email, password_hash, role, enrollment_binding) VALUES (?, ?, ?, ?)')
+    .run(email.toLowerCase(), passwordHash, role, enrollmentBinding ?? null);
   return findUserById(Number(result.lastInsertRowid)) as UserRecord;
 }
 
@@ -93,35 +96,35 @@ export function findOrCreateOAuthUser(
   unusablePasswordHash: string,
 ): UserRecord {
   const db = getDb();
-  const existingBySubject = db
-    .prepare('SELECT * FROM users WHERE oauth_provider = ? AND oauth_subject = ?')
-    .get(provider, subject) as UserRecord | undefined;
-  if (existingBySubject) return existingBySubject;
+  return db.transaction(() => {
+    const existingBySubject = db
+      .prepare('SELECT * FROM users WHERE oauth_provider = ? AND oauth_subject = ?')
+      .get(provider, subject) as UserRecord | undefined;
+    if (existingBySubject) return existingBySubject;
 
-  const existingByEmail = findUserByEmail(email);
-  if (existingByEmail) {
-    if (!existingByEmail.email_verified) {
-      db.prepare(
-        `UPDATE users SET password_hash = ?, email_verified = 1, mfa_enabled = 0, mfa_secret = NULL,
-           mfa_recovery_codes = NULL, token_version = token_version + 1 WHERE id = ?`,
-      ).run(unusablePasswordHash, existingByEmail.id);
+    const existingByEmail = findUserByEmail(email);
+    if (existingByEmail) {
+      if (!existingByEmail.email_verified) {
+        resetPassword(existingByEmail.id, unusablePasswordHash);
+        db.prepare('DELETE FROM email_tokens WHERE user_id = ?').run(existingByEmail.id);
+      }
+      db.prepare('UPDATE users SET oauth_provider = ?, oauth_subject = ? WHERE id = ?').run(
+        provider,
+        subject,
+        existingByEmail.id,
+      );
+      return findUserById(existingByEmail.id) as UserRecord;
     }
-    db.prepare('UPDATE users SET oauth_provider = ?, oauth_subject = ? WHERE id = ?').run(
-      provider,
-      subject,
-      existingByEmail.id,
-    );
-    return findUserById(existingByEmail.id) as UserRecord;
-  }
 
-  const role = countUsers() === 0 ? 'admin' : 'user';
-  const result = db
-    .prepare(
-      `INSERT INTO users (email, password_hash, role, oauth_provider, oauth_subject, email_verified)
-       VALUES (?, ?, ?, ?, ?, 1)`,
-    )
-    .run(email.toLowerCase(), unusablePasswordHash, role, provider, subject);
-  return findUserById(Number(result.lastInsertRowid)) as UserRecord;
+    const role = countUsers() === 0 ? 'admin' : 'user';
+    const result = db
+      .prepare(
+        `INSERT INTO users (email, password_hash, role, oauth_provider, oauth_subject, email_verified)
+         VALUES (?, ?, ?, ?, ?, 1)`,
+      )
+      .run(email.toLowerCase(), unusablePasswordHash, role, provider, subject);
+    return findUserById(Number(result.lastInsertRowid)) as UserRecord;
+  }).immediate();
 }
 
 export function countUsers(): number {

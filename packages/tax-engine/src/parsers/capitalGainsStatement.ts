@@ -41,10 +41,16 @@ export interface CapitalGainsTrade {
   proceeds: number;
   /** Whether the statement reported proceeds for this trade. */
   proceedsReported?: boolean;
+  /** Whether proceeds are explicitly identified as gross sale consideration. */
+  grossProceedsReported?: boolean;
   /** Purchase cost (base cost plus acquisition charges) of the units sold. */
   cost: number;
+  /** Whether the statement explicitly identified the cost as acquisition cost. */
+  acquisitionCostReported?: boolean;
   /** Realised gain (negative for a loss). */
   gain: number;
+  /** The VDA gain could not be calculated from gross proceeds and acquisition cost. */
+  gainNeedsManualReview?: boolean;
   term: CapitalGainsTerm;
   assetClass: CapitalGainsAssetClass;
   /** Tax deducted at source on the sale, when the statement reports it. */
@@ -146,6 +152,8 @@ interface ColumnMap {
   quantity?: number;
   buyDate?: number;
   sellDate?: number;
+  grossProceeds?: number;
+  acquisitionCost?: number;
   proceeds?: number;
   cost?: number;
   gain?: number;
@@ -177,12 +185,18 @@ const COLUMN_PATTERNS: CapitalGainsColumnPattern[] = [
   ['quantity', /^(quantity|qty|quantity sold|units|shares|no of shares)$/],
   ['buyDate', /(buy|purchase|acquisition|acquired|entry).*(date)|^date (acquired|of (purchase|acquisition))$/],
   ['sellDate', /(sell|sale|sold|disposal|exit).*(date)|^date (sold|of (sale|disposal))$/],
-  ['proceeds', /^(sell value|sale value|sale consideration|sales? proceeds|proceeds|gross proceeds|total proceeds|sale amount)$/],
+  ['proceeds', /^(sell value|sale value|sale consideration|sales? proceeds|proceeds|gross proceeds|gross sale proceeds|gross sale consideration|gross consideration|gross sale value|total proceeds|sale amount)$/],
   ['cost', /^(buy value|purchase value|cost|cost basis|cost or other basis|acquisition cost|total cost|buy amount)$/],
   ['gain', /(realized|realised).*(p l|profit|gain)|^(profit|gain|gain loss|net gain|capital gain)$/],
   ['term', /^(term|type|gain type|holding period|period of holding|short long|term of gain)$/],
   ['assetType', /^(asset type|instrument type|security type|segment|category|asset class)$/],
   ['tds', /\btds\b|tax deducted/],
+];
+
+const VDA_AMOUNT_PATTERNS: CapitalGainsColumnPattern[] = [
+  ['grossProceeds', /^(gross proceeds|gross sale proceeds|gross sale consideration|gross consideration|gross sale value|sale consideration)$/],
+  ['acquisitionCost', /^(acquisition cost|cost of acquisition|purchase cost|buy cost|cost basis|cost or other basis)$/],
+  ['acquisitionCost', /^(buy value|purchase value)$/],
 ];
 
 function mapColumns(headers: string[], patterns: CapitalGainsColumnPattern[]): ColumnMap {
@@ -342,10 +356,24 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
     const headers = splitCsvLine(lines[i]).map(normaliseHeader);
     const candidateFormat = FORMATS.find((entry) => entry.detect(headers)) ?? format;
     const candidate = mapColumns(headers, [...(candidateFormat.columns ?? []), ...COLUMN_PATTERNS]);
+    const vdaAmountColumns = mapColumns(headers, VDA_AMOUNT_PATTERNS);
+    candidate.grossProceeds = vdaAmountColumns.grossProceeds;
+    candidate.acquisitionCost = vdaAmountColumns.acquisitionCost;
     const hasAmounts =
       (candidate.proceeds !== undefined && candidate.cost !== undefined) ||
+      (candidate.grossProceeds !== undefined && candidate.acquisitionCost !== undefined) ||
       candidate.gain !== undefined;
-    if (candidate.security !== undefined && hasAmounts) {
+    const hasVdaActivityColumns =
+      candidateFormat.defaultAssetClass === 'vda' &&
+      (candidate.grossProceeds !== undefined ||
+        candidate.proceeds !== undefined ||
+        candidate.acquisitionCost !== undefined ||
+        candidate.cost !== undefined ||
+        candidate.quantity !== undefined ||
+        candidate.buyDate !== undefined ||
+        candidate.sellDate !== undefined ||
+        candidate.tds !== undefined);
+    if (candidate.security !== undefined && (hasAmounts || hasVdaActivityColumns)) {
       columns = candidate;
       headerIndex = i;
       format = candidateFormat;
@@ -371,22 +399,13 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
     const security = cell(row, columns.security)?.replace(/^"|"$/g, '') ?? '';
     if (!security || /^(total|grand total|subtotal)\b/i.test(security)) continue;
 
+    const grossProceeds = toNumber(cell(row, columns.grossProceeds));
     const proceeds = toNumber(cell(row, columns.proceeds));
+    const acquisitionCost = toNumber(cell(row, columns.acquisitionCost));
     const cost = toNumber(cell(row, columns.cost));
     const declaredGain = toNumber(cell(row, columns.gain));
-    if (proceeds === undefined && cost === undefined && declaredGain === undefined) continue;
-
-    const gain =
-      declaredGain !== undefined
-        ? declaredGain
-        : proceeds !== undefined && cost !== undefined
-          ? proceeds - cost
-          : undefined;
-    if (gain === undefined) {
-      warnings.push(`Skipped "${security}": the row has no realised gain or proceeds and cost.`);
-      continue;
-    }
-
+    const quantity = toNumber(cell(row, columns.quantity));
+    const tds = toNumber(cell(row, columns.tds));
     const buyDate = toIsoDate(cell(row, columns.buyDate), dayFirst);
     const sellDate = toIsoDate(cell(row, columns.sellDate), dayFirst);
     const assetClass = classifyAsset(
@@ -395,22 +414,81 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
       format,
       buyDate !== undefined && buyDate === sellDate,
     );
+    const hasAmounts =
+      grossProceeds !== undefined ||
+      proceeds !== undefined ||
+      acquisitionCost !== undefined ||
+      cost !== undefined ||
+      declaredGain !== undefined;
+    const hasRawAmountCells = [
+      columns.grossProceeds,
+      columns.proceeds,
+      columns.acquisitionCost,
+      columns.cost,
+      columns.gain,
+    ].some((index) => {
+      const value = cell(row, index);
+      return value !== undefined && value.trim() !== '';
+    });
+    const hasVdaActivityEvidence =
+      hasRawAmountCells ||
+      quantity !== undefined ||
+      tds !== undefined ||
+      buyDate !== undefined ||
+      sellDate !== undefined;
+    if (!hasAmounts && !(assetClass === 'vda' && hasVdaActivityEvidence)) continue;
+
+    const reportedGain =
+      declaredGain !== undefined
+        ? declaredGain
+        : (proceeds ?? grossProceeds) !== undefined && (cost ?? acquisitionCost) !== undefined
+          ? (proceeds ?? grossProceeds)! - (cost ?? acquisitionCost)!
+          : undefined;
+    if (reportedGain === undefined && assetClass !== 'vda') {
+      warnings.push(`Skipped "${security}": the row has no realised gain or proceeds and cost.`);
+      continue;
+    }
+
     const isCapitalGain = assetClass === 'equity' || assetClass === 'other';
     const term = classifyTerm(row, columns, buyDate, sellDate, assetClass);
     if (term === undefined && isCapitalGain) assumedShortTerm += 1;
+    const isVda = assetClass === 'vda';
+    const hasVerifiedVdaAmounts = grossProceeds !== undefined && acquisitionCost !== undefined;
+    const gainNeedsManualReview = isVda && !hasVerifiedVdaAmounts;
+    const gain = isVda
+      ? hasVerifiedVdaAmounts
+        ? grossProceeds - acquisitionCost
+        : 0
+      : reportedGain ?? 0;
+    if (gainNeedsManualReview) {
+      const missing = [
+        grossProceeds === undefined ? 'gross sale consideration' : '',
+        acquisitionCost === undefined ? 'acquisition cost' : '',
+      ].filter(Boolean);
+      warnings.push(
+        `Crypto trade "${security}" was not included in the imported gain because the statement ` +
+          `does not clearly report ${missing.join(' and ')}. Enter or correct this gain manually; ` +
+          'VDA selling expenses are not deductible.',
+      );
+    }
 
     trades.push({
       security,
-      quantity: toNumber(cell(row, columns.quantity)),
+      quantity,
       buyDate,
       sellDate,
-      proceeds: proceeds ?? 0,
-      proceedsReported: proceeds !== undefined,
-      cost: cost ?? (proceeds !== undefined ? proceeds - gain : 0),
+      proceeds: (isVda ? grossProceeds ?? proceeds : proceeds ?? grossProceeds) ?? 0,
+      proceedsReported: grossProceeds !== undefined || proceeds !== undefined,
+      grossProceedsReported: grossProceeds !== undefined,
+      cost:
+        (isVda ? acquisitionCost ?? cost : cost ?? acquisitionCost) ??
+        ((proceeds ?? grossProceeds) !== undefined ? (proceeds ?? grossProceeds)! - gain : 0),
+      acquisitionCostReported: acquisitionCost !== undefined,
       gain,
+      gainNeedsManualReview,
       term: term ?? 'short',
       assetClass,
-      tds: toNumber(cell(row, columns.tds)),
+      tds,
     });
   }
 
@@ -431,12 +509,17 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
 
   const trading = { fno: 0, intraday: 0 };
   const vda = { gains: 0, losses: 0, saleConsideration: 0, tdsDeducted: 0 };
+  const vdaTrades = trades.filter((trade) => trade.assetClass === 'vda');
+  const hasUnverifiedVdaGain = vdaTrades.some((trade) => trade.gainNeedsManualReview);
+  const hasUnverifiedVdaProceeds = vdaTrades.some((trade) => !trade.grossProceedsReported);
 
   for (const trade of trades) {
     if (trade.assetClass === 'vda') {
-      if (trade.gain >= 0) vda.gains += trade.gain;
-      else vda.losses -= trade.gain;
-      vda.saleConsideration += trade.proceeds;
+      if (!trade.gainNeedsManualReview) {
+        if (trade.gain >= 0) vda.gains += trade.gain;
+        else vda.losses -= trade.gain;
+      }
+      if (trade.grossProceedsReported) vda.saleConsideration += trade.proceeds;
       vda.tdsDeducted += trade.tds ?? 0;
       continue;
     }
@@ -456,6 +539,17 @@ export function parseCapitalGainsStatement(contents: string): CapitalGainsStatem
     if (trade.term === 'long') us.longTermGains += trade.gain;
     else us.shortTermGains += trade.gain;
   }
+
+  if (hasUnverifiedVdaGain) {
+    vda.gains = 0;
+    vda.losses = 0;
+    warnings.push(
+      'No VDA gain/loss totals were imported from this statement because at least one crypto row ' +
+        'needs manual correction. Existing entered totals are left unchanged; correct the full ' +
+        'totals manually before filing.',
+    );
+  }
+  if (hasUnverifiedVdaProceeds) vda.saleConsideration = 0;
 
   const round = (value: number) => Math.round(value * 100) / 100;
   india.equitySTCG = round(india.equitySTCG);

@@ -283,7 +283,9 @@ server creates a local SQLite database (see `DB_PATH`) with the required tables.
   created is automatically granted the `admin` role.
 - `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`,
   `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` — email confirmation and
-  password reset with single-use links.
+  password reset with single-use links. Verification accepts `{ "token": "..." }`; outside the
+  original enrollment session it returns HTTP 409 with code `PASSWORD_REQUIRED` without consuming
+  the link. Resubmit with `{ "token": "...", "password": "..." }` to reclaim the account.
 - `POST /api/auth/mfa/setup`, `POST /api/auth/mfa/enable`, `POST /api/auth/mfa/disable`,
   `POST /api/auth/mfa/verify` — two-step verification. When it is on, `POST /api/auth/login` returns
   `{ "mfaRequired": true }` and the session starts only after `mfa/verify`. Setup requires
@@ -347,6 +349,14 @@ See `server/.env.example` for the full list with descriptions. Key variables:
   and open the links from the server log.
 - An unconfirmed email does not block the app, but when mail is configured it must be confirmed
   before a saved return can be emailed.
+- Confirming in the original signed-in signup browser preserves its password and two-step setup.
+  A link opened elsewhere, after signing out, or for a pre-upgrade unconfirmed account requires a
+  different new password; it ends all sessions and removes any pre-confirmation two-step setup.
+  Confirmation, password reset and an OAuth reclaim invalidate outstanding account email links.
+  Existing clients must support the `PASSWORD_REQUIRED` response for out-of-session confirmation.
+  Accounts already marked confirmed before this protection cannot be distinguished automatically;
+  investigate suspected pre-existing takeovers and revoke their credentials, sessions and any
+  untrusted two-step factors through an administrator-assisted recovery.
 - A password reset ends every session. It preserves two-step verification for accounts whose email
   was already confirmed, but clears it for previously unconfirmed accounts to protect the mailbox
   owner. If a verified user loses both the authenticator and recovery codes, there is no

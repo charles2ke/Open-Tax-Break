@@ -1,6 +1,12 @@
 import crypto from 'crypto';
 import { Response, Router } from 'express';
-import { consumeEmailToken } from '../auth/emailTokens';
+import {
+  clearEnrollmentBinding,
+  completeEmailVerification,
+  completePasswordReset,
+  hashEnrollmentBinding,
+  verificationPasswordHash,
+} from '../auth/emailTokens';
 import {
   AUTH_COOKIE_MAX_AGE_MS,
   AUTH_COOKIE_NAME,
@@ -8,6 +14,7 @@ import {
   MFA_COOKIE_NAME,
   signAuthToken,
   signMfaToken,
+  verifyAuthToken,
   verifyMfaToken,
 } from '../auth/jwt';
 import { beginMfaSetup, disableMfa, enableMfa, MfaError, verifyMfaCode } from '../auth/mfa';
@@ -19,8 +26,6 @@ import {
   findOrCreateOAuthUser,
   findUserByEmail,
   findUserById,
-  markEmailVerified,
-  resetPassword,
   toPublicUser,
   UserRecord,
 } from '../auth/userRepository';
@@ -36,6 +41,7 @@ import { ValidationError } from '../validation';
 
 const EMAIL_REGEX = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{1,63}$/;
 const MIN_PASSWORD_LENGTH = 8;
+const ENROLLMENT_COOKIE_NAME = 'tax_break_enrollment';
 
 function isValidEmail(email: string): boolean {
   if (email.length === 0 || email.length > 254) return false;
@@ -115,10 +121,13 @@ authRouter.post('/signup', async (req, res, next) => {
     // reachable without manual database access.
     const role = countUsers() === 0 ? 'admin' : 'user';
     const passwordHash = await hashPassword(password);
-    const user = createUser(email, passwordHash, role);
+    const binding = crypto.randomBytes(32).toString('hex');
+    const user = createUser(email, passwordHash, role, hashEnrollmentBinding(binding));
+    clearEnrollmentBinding(req.cookies?.[ENROLLMENT_COOKIE_NAME]);
     sendAccountEmail(user, 'verifyEmail');
 
     startSession(res, user);
+    res.cookie(ENROLLMENT_COOKIE_NAME, binding, authCookieOptions());
     res.status(201).json({ user: toPublicUser(user) });
   } catch (err) {
     next(err);
@@ -137,6 +146,8 @@ authRouter.post('/login', async (req, res, next) => {
       throw new ValidationError('Invalid email or password');
     }
 
+    clearEnrollmentBinding(req.cookies?.[ENROLLMENT_COOKIE_NAME]);
+    res.clearCookie(ENROLLMENT_COOKIE_NAME);
     if (user.mfa_enabled) {
       startMfaStep(res, user);
       res.json({ mfaRequired: true });
@@ -208,14 +219,48 @@ authRouter.post('/mfa/disable', requireAuth, (req, res, next) => {
   }
 });
 
-authRouter.post('/verify-email', (req, res, next) => {
+authRouter.post('/verify-email', async (req, res, next) => {
   try {
-    const userId = consumeEmailToken(req.body?.token, 'verifyEmail');
-    if (userId === undefined) {
+    const password = req.body?.password;
+    let passwordHash: string | undefined;
+    if (password !== undefined) {
+      assertPassword(password);
+      const oldHash = verificationPasswordHash(req.body?.token);
+      if (!oldHash) throw new ValidationError('This confirmation link is invalid or has expired.');
+      if (await verifyPassword(password, oldHash)) {
+        throw new ValidationError('Choose a password different from the current password.');
+      }
+      passwordHash = await hashPassword(password);
+    }
+    let session;
+    try {
+      session = verifyAuthToken(req.cookies?.[AUTH_COOKIE_NAME]);
+    } catch {
+      // An absent or invalid session can still reclaim the account with a new password.
+    }
+    const result = completeEmailVerification(
+      req.body?.token, req.cookies?.[ENROLLMENT_COOKIE_NAME], session, passwordHash,
+    );
+    if (result === 'invalid') {
       throw new ValidationError('This confirmation link is invalid or has expired.');
     }
-    markEmailVerified(userId);
-    res.json({ message: 'Your email address is confirmed.' });
+    if (result === 'passwordRequired') {
+      res.status(409).json({
+        code: 'PASSWORD_REQUIRED',
+        error: 'Choose a new password to confirm this address and secure the account.',
+      });
+      return;
+    }
+    res.clearCookie(ENROLLMENT_COOKIE_NAME);
+    if (result === 'reclaimed') {
+      res.clearCookie(AUTH_COOKIE_NAME);
+      res.clearCookie(MFA_COOKIE_NAME);
+    }
+    res.json({
+      message: result === 'reclaimed'
+        ? 'Your email is confirmed and your account is secured. You can now log in.'
+        : 'Your email address is confirmed.',
+    });
   } catch (err) {
     next(err);
   }
@@ -257,20 +302,22 @@ authRouter.post('/reset-password', async (req, res, next) => {
     // Checked before the token is consumed, so a weak password does not waste the link.
     assertPassword(password);
     const passwordHash = await hashPassword(password);
-    const userId = consumeEmailToken(token, 'resetPassword');
-    if (userId === undefined) {
+    if (!completePasswordReset(token, passwordHash)) {
       throw new ValidationError('This reset link is invalid or has expired.');
     }
-    resetPassword(userId, passwordHash);
     res.clearCookie(AUTH_COOKIE_NAME);
+    res.clearCookie(MFA_COOKIE_NAME);
+    res.clearCookie(ENROLLMENT_COOKIE_NAME);
     res.json({ message: 'Your password has been changed. You can now log in.' });
   } catch (err) {
     next(err);
   }
 });
 
-authRouter.post('/logout', (_req, res) => {
+authRouter.post('/logout', (req, res) => {
+  clearEnrollmentBinding(req.cookies?.[ENROLLMENT_COOKIE_NAME]);
   res.clearCookie(AUTH_COOKIE_NAME);
+  res.clearCookie(ENROLLMENT_COOKIE_NAME);
   res.status(204).send();
 });
 

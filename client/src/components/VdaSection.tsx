@@ -5,9 +5,54 @@ import { NumberField } from './NumberField';
 interface Props {
   form: FormState;
   onChange: (updater: (form: FormState) => FormState) => void;
+  reviewStatus: VdaReviewStatus;
+  onReviewConfirmed: () => void;
 }
 
-export function VdaSection({ form, onChange }: Props) {
+export interface VdaReviewStatus {
+  gainLossTotals: boolean;
+  saleConsideration: boolean;
+}
+
+interface NoticeProps {
+  reviewStatus: VdaReviewStatus;
+  onReviewConfirmed: () => void;
+}
+
+export function VdaManualReviewNotice({ reviewStatus, onReviewConfirmed }: NoticeProps) {
+  return (
+    <div
+      role="status"
+      className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"
+    >
+      {reviewStatus.gainLossTotals && (
+        <p>
+          Gain/loss totals from the flagged statement were not imported, and existing gain and loss
+          values were left unchanged.
+        </p>
+      )}
+      {reviewStatus.saleConsideration && (
+        <p className={reviewStatus.gainLossTotals ? 'mt-1' : undefined}>
+          Gross proceeds were unknown in a flagged row, so existing sale consideration was left
+          unchanged. Check the Crypto-step sale value against your source statement.
+        </p>
+      )}
+      <p className="mt-1">
+        Verify or correct these values against your source statement; this reminder does not block
+        calculation.
+      </p>
+      <button
+        type="button"
+        onClick={onReviewConfirmed}
+        className="mt-2 font-semibold underline underline-offset-2"
+      >
+        I reviewed or corrected the crypto figures
+      </button>
+    </div>
+  );
+}
+
+export function VdaSection({ form, onChange, reviewStatus, onReviewConfirmed }: Props) {
   const { vda } = form;
   const update = (patch: Partial<FormState['vda']>) =>
     onChange((f) => ({ ...f, vda: { ...f.vda, ...patch } }));
@@ -21,6 +66,12 @@ export function VdaSection({ form, onChange }: Props) {
         cost is deductible, and losses cannot be set off against anything. A crypto exchange report
         uploaded in the Capital gains step fills in these fields.
       </p>
+      {(reviewStatus.gainLossTotals || reviewStatus.saleConsideration) && (
+        <VdaManualReviewNotice
+          reviewStatus={reviewStatus}
+          onReviewConfirmed={onReviewConfirmed}
+        />
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <NumberField
           label="Total Gains"

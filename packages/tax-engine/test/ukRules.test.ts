@@ -46,6 +46,41 @@ describe('Marriage Allowance', () => {
     expect(reduction(43662, true)).toBe(252);
     expect(reduction(43663, true)).toBe(0);
   });
+
+  it('only transfers when the reduced allowance leaves income within the UK basic band', () => {
+    const transfer = (annualIncome: number) => uk({ annualIncome, marriageAllowance: 'transfer' });
+    expect(transfer(49010).uk.personalAllowance).toBe(11310);
+    expect(transfer(49010.01).uk.personalAllowance).toBe(12570);
+    expect(transfer(60000).incomeTax).toBe(uk({ annualIncome: 60000 }).incomeTax);
+    expect(transfer(11500).uk.personalAllowance).toBe(11310);
+  });
+
+  it('accounts for pension relief, gross Gift Aid and investment income for transfers', () => {
+    const transfer = (input: Partial<Parameters<typeof calculateUkTax>[0]>) =>
+      uk({ ...input, marriageAllowance: 'transfer' }).uk.personalAllowance;
+    expect(transfer({ annualIncome: 50010, pensionContributions: 1000 })).toBe(11310);
+    expect(transfer({ annualIncome: 50010.01, pensionContributions: 1000 })).toBe(12570);
+    expect(transfer({ annualIncome: 50010, giftAidDonations: 1000 })).toBe(11310);
+    expect(transfer({ annualIncome: 50010.01, giftAidDonations: 1000 })).toBe(12570);
+    expect(transfer({ annualIncome: 40000, savingsInterest: 5000, dividendIncome: 4010 })).toBe(
+      11310,
+    );
+    expect(transfer({ annualIncome: 40000, savingsInterest: 5000, dividendIncome: 4010.01 })).toBe(
+      12570,
+    );
+  });
+
+  it('tests Scottish non-savings and UK investment bands independently after transfer', () => {
+    const transfer = (input: Partial<Parameters<typeof calculateUkTax>[0]>) =>
+      uk({ ...input, scottishTaxpayer: true, marriageAllowance: 'transfer' }).uk.personalAllowance;
+    expect(transfer({ annualIncome: 42402 })).toBe(11310);
+    expect(transfer({ annualIncome: 42402.01 })).toBe(12570);
+    expect(transfer({ annualIncome: 43402, giftAidDonations: 1000 })).toBe(11310);
+    expect(transfer({ annualIncome: 43402.01, giftAidDonations: 1000 })).toBe(12570);
+    expect(transfer({ annualIncome: 43402, pensionContributions: 1000 })).toBe(11310);
+    expect(transfer({ annualIncome: 40000, savingsInterest: 9010 })).toBe(11310);
+    expect(transfer({ annualIncome: 40000, savingsInterest: 9010.01 })).toBe(12570);
+  });
 });
 
 describe('Class 4 and Class 2 National Insurance', () => {

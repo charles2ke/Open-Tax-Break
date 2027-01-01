@@ -14,7 +14,8 @@ const MESSAGES: Record<EmailTokenPurpose, { subject: string; fragment: string; t
   verifyEmail: {
     subject: 'Confirm your email address',
     fragment: 'verify-email',
-    text: 'Open this link within 24 hours to confirm your Tax Break email address:',
+    text: 'Open this link within 24 hours to confirm your Tax Break email address. ' +
+      'Outside your signup session, you will be asked to choose a new password to secure the account:',
   },
   resetPassword: {
     subject: 'Reset your password',

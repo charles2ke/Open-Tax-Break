@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CapitalGainsStatementError,
   parseCapitalGainsStatement,
+  registerCapitalGainsFormat,
 } from '../src/parsers/capitalGainsStatement';
 
 const ZERODHA_TRADEWISE = [
@@ -98,18 +99,25 @@ describe('parseCapitalGainsStatement', () => {
     expect(summary.format).toBe('india-crypto');
     expect(summary.currency).toBe('INR');
     expect(summary.vda).toEqual({
-      gains: 50000,
+      gains: 0,
       losses: 0,
-      saleConsideration: 150000,
+      saleConsideration: 0,
       tdsDeducted: 0,
     });
+    expect(summary.trades[0].gainNeedsManualReview).toBe(true);
+    expect(summary.warnings[0]).toContain('gross sale consideration');
+    expect(summary.warnings).toContain(
+      'No VDA gain/loss totals were imported from this statement because at least one crypto row ' +
+        'needs manual correction. Existing entered totals are left unchanged; correct the full ' +
+        'totals manually before filing.',
+    );
   });
 
-  it('reads a crypto statement with Coin, Buy Date, Sell Date, Cost, Proceeds and TDS', () => {
+  it('calculates crypto gains from gross consideration and acquisition cost, not reported net P&L', () => {
     const summary = parseCapitalGainsStatement(
       [
-        'Coin,Buy Date,Sell Date,Cost,Proceeds,TDS',
-        'BTC,01-04-2025,01-06-2025,100000,150000,1500',
+        'Coin,Buy Date,Sell Date,Gross Proceeds,Cost of Acquisition,Realized P&L,Fees,TDS',
+        'BTC,01-04-2025,01-06-2025,150000,100000,49000,1000,1500',
       ].join('\n'),
     );
 
@@ -120,6 +128,145 @@ describe('parseCapitalGainsStatement', () => {
       saleConsideration: 150000,
       tdsDeducted: 1500,
     });
+    expect(summary.trades[0]).toMatchObject({
+      proceeds: 150000,
+      grossProceedsReported: true,
+      cost: 100000,
+      acquisitionCostReported: true,
+      gain: 50000,
+      gainNeedsManualReview: false,
+    });
+    expect(summary.warnings).toEqual([]);
+  });
+
+  it('does not trust a broker-reported VDA gain when gross amounts are unavailable', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Coin,Proceeds,Cost,Realized P&L',
+        'BTC,149000,100000,49000',
+      ].join('\n'),
+    );
+
+    expect(summary.vda).toMatchObject({ gains: 0, losses: 0, saleConsideration: 0 });
+    expect(summary.trades[0]).toMatchObject({
+      gain: 0,
+      grossProceedsReported: false,
+      acquisitionCostReported: false,
+      gainNeedsManualReview: true,
+    });
+    expect(summary.warnings[0]).toContain('not included in the imported gain');
+    expect(summary.warnings[0]).toContain('VDA selling expenses are not deductible');
+    expect(summary.warnings).toContain(
+      'No VDA gain/loss totals were imported from this statement because at least one crypto row ' +
+        'needs manual correction. Existing entered totals are left unchanged; correct the full ' +
+        'totals manually before filing.',
+    );
+  });
+
+  it('does not treat an ambiguously labeled total cost as acquisition cost', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Coin,Gross Proceeds,Total Cost,Realized P&L',
+        'BTC,150000,100000,50000',
+      ].join('\n'),
+    );
+
+    expect(summary.vda).toMatchObject({ gains: 0, losses: 0, saleConsideration: 150000 });
+    expect(summary.trades[0]).toMatchObject({
+      acquisitionCostReported: false,
+      gainNeedsManualReview: true,
+    });
+
+    expect(summary.warnings[0]).toContain('acquisition cost');
+  });
+
+  it('reports the verified acquisition cost when a VDA statement also has a total cost', () => {
+    const summary = parseCapitalGainsStatement(
+      'Coin,Gross Proceeds,Total Cost,Acquisition Cost\nBTC,150000,101000,100000',
+    );
+    expect(summary.trades[0]).toMatchObject({ proceeds: 150000, cost: 100000, gain: 50000 });
+  });
+
+  it('does not present partial VDA gain/loss totals when only some rows are verifiable', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Coin,Gross Proceeds,Cost of Acquisition,Realized P&L',
+        'BTC,150000,100000,50000',
+        'ETH,50000,,',
+      ].join('\n'),
+    );
+
+    expect(summary.trades).toHaveLength(2);
+    expect(summary.trades[1]).toMatchObject({ gain: 0, gainNeedsManualReview: true });
+    expect(summary.vda).toEqual({
+      gains: 0,
+      losses: 0,
+      saleConsideration: 200000,
+      tdsDeducted: 0,
+    });
+    expect(summary.warnings).toContain(
+      'No VDA gain/loss totals were imported from this statement because at least one crypto row ' +
+        'needs manual correction. Existing entered totals are left unchanged; correct the full ' +
+        'totals manually before filing.',
+    );
+  });
+
+  it('retains and flags VDA rows with nonnumeric gross proceeds and acquisition cost', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Coin,Gross Proceeds,Cost of Acquisition',
+        'BTC,150000,100000',
+        'ETH,N/A,N/A',
+      ].join('\n'),
+    );
+
+    expect(summary.trades).toHaveLength(2);
+    expect(summary.trades[1]).toMatchObject({
+      security: 'ETH',
+      gain: 0,
+      gainNeedsManualReview: true,
+    });
+    expect(summary.vda).toEqual({
+      gains: 0,
+      losses: 0,
+      saleConsideration: 0,
+      tdsDeducted: 0,
+    });
+    expect(summary.warnings).toContain(
+      'No VDA gain/loss totals were imported from this statement because at least one crypto row ' +
+        'needs manual correction. Existing entered totals are left unchanged; correct the full ' +
+        'totals manually before filing.',
+    );
+  });
+
+  it('retains a VDA trade identified by TDS, quantity, and dates even when all gain fields are empty', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Coin,Gross Proceeds,Cost of Acquisition,Realized P&L,Quantity,Buy Date,Sell Date,TDS',
+        'BTC,150000,100000,50000,1,01-04-2025,01-06-2025,1500',
+        'ETH,,,,2,01-04-2025,01-06-2025,500',
+      ].join('\n'),
+    );
+
+    expect(summary.trades).toHaveLength(2);
+    expect(summary.trades[1]).toMatchObject({
+      security: 'ETH',
+      quantity: 2,
+      tds: 500,
+      gain: 0,
+      gainNeedsManualReview: true,
+    });
+    expect(summary.vda).toEqual({
+      gains: 0,
+      losses: 0,
+      saleConsideration: 0,
+      tdsDeducted: 2000,
+    });
+    expect(summary.warnings).toContain(
+      'No VDA gain/loss totals were imported from this statement because at least one crypto row ' +
+        'needs manual correction. Existing entered totals are left unchanged; correct the full ' +
+        'totals manually before filing.',
+    );
   });
 
   it('ignores TDS rate columns when selecting the deducted amount', () => {
@@ -139,8 +286,9 @@ describe('parseCapitalGainsStatement', () => {
       'ABC,Equity,2000,300',
     ].join('\n'));
     expect(summary.format).toBe('india-broker');
-    expect(summary.vda.gains).toBe(50000);
+    expect(summary.vda.gains).toBe(0);
     expect(summary.vda.tdsDeducted).toBe(1500);
+    expect(summary.warnings[0]).toContain('not included in the imported gain');
   });
 
   it('reads a gain-only crypto report without a TDS column', () => {
@@ -154,12 +302,14 @@ describe('parseCapitalGainsStatement', () => {
     expect(summary.format).toBe('india-crypto');
     expect(summary.trades[0].tds).toBeUndefined();
     expect(summary.trades[0].proceedsReported).toBe(false);
+    expect(summary.trades[0].gainNeedsManualReview).toBe(true);
     expect(summary.vda).toEqual({
-      gains: 50000,
+      gains: 0,
       losses: 0,
       saleConsideration: 0,
       tdsDeducted: 0,
     });
+    expect(summary.warnings[0]).toContain('not included in the imported gain');
   });
 
   it('reads dates month-first for US statements', () => {
@@ -188,6 +338,50 @@ describe('parseCapitalGainsStatement', () => {
 
     expect(summary.format).toBe('india-mutual-fund');
     expect(summary.trades[0]).toMatchObject({ cost: 100, proceeds: 200, gain: 100 });
+  });
+
+  it.each([
+    ['Proceeds,Gross Proceeds,Cost,Acquisition Cost', '200,210,100,110', 200, 100],
+    ['Gross Proceeds,Proceeds,Acquisition Cost,Cost', '210,200,110,100', 210, 110],
+  ])('preserves first-header proceeds/cost semantics for non-VDA rows: %s', (headers, values, proceeds, cost) => {
+    const summary = parseCapitalGainsStatement(
+      [`Symbol,${headers}`, `ABC,${values}`].join('\n'),
+    );
+
+    expect(summary.trades[0]).toMatchObject({
+      assetClass: 'equity',
+      proceeds,
+      cost,
+      gain: proceeds - cost,
+    });
+  });
+
+  it('preserves custom format proceeds and cost overrides for non-VDA rows', () => {
+    registerCapitalGainsFormat({
+      id: 'test-custom-priority',
+      label: 'Test custom precedence',
+      currency: 'INR',
+      dayFirst: true,
+      detect: (headers) => headers.includes('custom symbol'),
+      columns: [
+        ['security', /^custom symbol$/],
+        ['proceeds', /^custom proceeds$/],
+        ['cost', /^custom cost$/],
+      ],
+    });
+    const summary = parseCapitalGainsStatement(
+      [
+        'Custom Symbol,Gross Proceeds,Custom Proceeds,Cost Basis,Custom Cost',
+        'ABC,210,200,110,100',
+      ].join('\n'),
+    );
+
+    expect(summary.trades[0]).toMatchObject({
+      proceeds: 200,
+      cost: 100,
+      gain: 100,
+      assetClass: 'equity',
+    });
   });
 
   it('derives the term from the holding period when no term column is present', () => {
@@ -282,6 +476,55 @@ describe('parseCapitalGainsStatement', () => {
     expect(() => parseCapitalGainsStatement('hello,world\n1,2')).toThrow(
       CapitalGainsStatementError,
     );
+  });
+
+  it('skips an incomplete non-VDA preamble and finds the complete trade header', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Symbol,Proceeds',
+        'Preamble,999',
+        'Symbol,Proceeds,Cost',
+        'ABC,200,100',
+      ].join('\n'),
+    );
+
+    expect(summary.trades).toHaveLength(1);
+    expect(summary.trades[0]).toMatchObject({
+      security: 'ABC',
+      proceeds: 200,
+      cost: 100,
+      gain: 100,
+    });
+  });
+
+  it('accepts an incomplete header when the selected format explicitly identifies VDA', () => {
+    const summary = parseCapitalGainsStatement('Coin,Gross Proceeds\nBTC,150000');
+
+    expect(summary.format).toBe('india-crypto');
+    expect(summary.trades).toHaveLength(1);
+    expect(summary.trades[0]).toMatchObject({
+      security: 'BTC',
+      proceeds: 150000,
+      gainNeedsManualReview: true,
+    });
+  });
+
+  it('accepts a complete gross-proceeds and acquisition-cost pair in a generic VDA layout', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Symbol,Asset Type,Gross Proceeds,Cost of Acquisition',
+        'BTC,Crypto,150000,100000',
+      ].join('\n'),
+    );
+
+    expect(summary.format).toBe('india-broker');
+    expect(summary.vda).toEqual({
+      gains: 50000,
+      losses: 0,
+      saleConsideration: 150000,
+      tdsDeducted: 0,
+    });
+    expect(summary.warnings).toEqual([]);
   });
 
   it('does not classify Indian proceeds headers as US 1099-B', () => {

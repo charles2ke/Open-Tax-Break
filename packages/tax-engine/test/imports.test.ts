@@ -562,7 +562,7 @@ describe('broker format registry', () => {
   it('keeps crypto gains and losses apart and totals the TDS', () => {
     const summary = parseCapitalGainsStatement(
       [
-        'Coin,Buy Date,Sell Date,Buy Value,Sell Value,TDS (1%)',
+        'Coin,Buy Date,Sell Date,Cost of Acquisition,Sale Consideration,TDS (1%)',
         'BTC,01-04-2025,01-06-2025,100000,150000,1500',
         'ETH,01-04-2025,01-06-2025,80000,50000,500',
       ].join('\n'),

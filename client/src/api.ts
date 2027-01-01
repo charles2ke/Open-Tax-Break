@@ -24,17 +24,19 @@ import {
 
 export class ApiError extends Error {
   status?: number;
+  code?: string;
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
 async function parseJsonOrThrow<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => ({ error: response.statusText }));
-    throw new ApiError(body.error ?? 'Request failed', response.status);
+    throw new ApiError(body.error ?? 'Request failed', response.status, body.code);
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
@@ -248,8 +250,10 @@ export async function disableMfa(code: string): Promise<AuthUser> {
   return (await postAuth<{ user: AuthUser }>('mfa/disable', { code })).user;
 }
 
-export async function verifyEmail(token: string): Promise<string> {
-  return (await postAuth<{ message: string }>('verify-email', { token })).message;
+export async function verifyEmail(token: string, password?: string): Promise<string> {
+  return (await postAuth<{ message: string }>(
+    'verify-email', password === undefined ? { token } : { token, password },
+  )).message;
 }
 
 export async function resendVerification(): Promise<string> {

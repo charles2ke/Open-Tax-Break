@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   calculateTaxForRegime,
@@ -15,13 +17,22 @@ import {
   applyForm26ASSummary,
   setManualCapitalLoss,
 } from '../../../client/src/imports';
+import {
+  CapitalGainsSection,
+  updateVdaReviewStatus,
+} from '../../../client/src/components/CapitalGainsSection';
+import { VdaSection } from '../../../client/src/components/VdaSection';
 import { changeUsState } from '../../../client/src/usForm';
 import {
   hasUnclassifiedEsopShares,
   initialFormState,
   toTaxCalculationInput,
 } from '../../../client/src/formTypes';
-import { applyForm16 } from '../../../client/src/components/Form16Upload';
+import {
+  applyForm16,
+  Form16Upload,
+  form16YearMismatchWarning,
+} from '../../../client/src/components/Form16Upload';
 import { applyAis } from '../../../client/src/components/AisUpload';
 import type { AisSummary, CapitalGainsStatementSummary, Form16Summary, Form26ASSummary } from '../src';
 import type { FormState } from '../../../client/src/formTypes';
@@ -100,6 +111,89 @@ function statement(
 }
 
 describe('client statement imports', () => {
+  it('shows the persistent crypto review reminder in capital gains and crypto steps', () => {
+    const commonProps = {
+      form: initialFormState,
+      onChange: () => {},
+      reviewStatus: { gainLossTotals: true, saleConsideration: true },
+      onReviewConfirmed: () => {},
+    };
+    const cryptoStep = renderToStaticMarkup(createElement(VdaSection, commonProps));
+    const capitalGainsStep = renderToStaticMarkup(
+      createElement(CapitalGainsSection, {
+        ...commonProps,
+        onPendingChange: () => {},
+        onReviewStatusChange: () => {},
+      }),
+    );
+
+    for (const markup of [cryptoStep, capitalGainsStep]) {
+      expect(markup).toContain(
+        'Gain/loss totals from the flagged statement were not imported, and existing gain and loss',
+      );
+      expect(markup).toContain('values were left unchanged.');
+      expect(markup).toContain(
+        'Gross proceeds were unknown in a flagged row, so existing sale consideration was left unchanged.',
+      );
+      expect(markup).toContain('this reminder does not block calculation.');
+      expect(markup).toContain('I reviewed or corrected the crypto figures');
+      expect(markup).toContain('type="button"');
+    }
+  });
+
+  it('preserves complete VDA gains and losses if any imported row needs manual correction', () => {
+    const summary = parseCapitalGainsStatement(
+      [
+        'Coin,Gross Proceeds,Cost of Acquisition,Realized P&L',
+        'BTC,150000,100000,50000',
+        'ETH,50000,,50000',
+      ].join('\n'),
+    );
+    const existing = {
+      ...initialFormState,
+      vda: { ...initialFormState.vda, gains: 125000, losses: 30000, saleConsideration: 90000 },
+    };
+
+    expect(summary.vda).toMatchObject({ gains: 0, losses: 0, saleConsideration: 200000 });
+    expect(summary.warnings).toContain(
+      'No VDA gain/loss totals were imported from this statement because at least one crypto row ' +
+        'needs manual correction. Existing entered totals are left unchanged; correct the full ' +
+        'totals manually before filing.',
+    );
+    const cleanReplacement = {
+      ...summary,
+      trades: summary.trades.map((trade) => ({
+        ...trade,
+        gainNeedsManualReview: false,
+        grossProceedsReported: true,
+        acquisitionCostReported: true,
+      })),
+    };
+    const noReviewNeeded = { gainLossTotals: false, saleConsideration: false };
+    expect(updateVdaReviewStatus(noReviewNeeded, summary)).toEqual({
+      gainLossTotals: true,
+      saleConsideration: false,
+    });
+    const unresolvedReview = { gainLossTotals: true, saleConsideration: true };
+    expect(updateVdaReviewStatus(unresolvedReview, cleanReplacement)).toEqual(unresolvedReview);
+    expect(updateVdaReviewStatus(noReviewNeeded, cleanReplacement)).toEqual(noReviewNeeded);
+    const unknownProceeds = {
+      ...cleanReplacement,
+      trades: cleanReplacement.trades.map((trade) =>
+        trade.assetClass === 'vda' ? { ...trade, grossProceedsReported: false } : trade,
+      ),
+    };
+    expect(updateVdaReviewStatus(noReviewNeeded, unknownProceeds)).toEqual({
+      gainLossTotals: true,
+      saleConsideration: true,
+    });
+    expect(applyCapitalGainsImport(existing, summary).vda).toMatchObject({
+      gains: 125000,
+      losses: 30000,
+      saleConsideration: 200000,
+    });
+  });
+
   it('requires an issuer when employer-share vesting or gains are entered', () => {
     expect(hasUnclassifiedEsopShares(initialFormState.esopRsu)).toBe(false);
     expect(
@@ -378,6 +472,43 @@ describe('client statement imports', () => {
     };
 
     const filledForm16 = applyForm16(initialFormState, form16);
+    expect(filledForm16.assessmentYear).toBe(initialFormState.assessmentYear);
+    expect(form16YearMismatchWarning(form16.financialYear, initialFormState.assessmentYear)).toBe(
+      'This Form 16 is for FY2025-26, but the selected financial year is FY2026-27. The selected year was left unchanged.',
+    );
+    expect(form16YearMismatchWarning(form16.financialYear, 'FY2025-26')).toBeUndefined();
+    expect(
+      form16YearMismatchWarning(
+        'FY2020-21',
+        initialFormState.assessmentYear,
+      ),
+    ).toContain('which is not supported');
+    const markup = renderToStaticMarkup(
+      createElement(Form16Upload, {
+        assessmentYear: initialFormState.assessmentYear,
+        summary: form16,
+        historicalFinancialYears: ['FY2025-26'],
+        onChange: () => {},
+        onImport: () => {},
+        onPendingChange: () => {},
+      }),
+    );
+    expect(markup).toContain(
+      'This Form 16 is for FY2025-26, but the selected financial year is FY2026-27. The selected year was left unchanged.',
+    );
+    const replacedMarkup = renderToStaticMarkup(
+      createElement(Form16Upload, {
+        assessmentYear: 'FY2025-26',
+        summary: form16,
+        historicalFinancialYears: ['FY2024-25'],
+        onChange: () => {},
+        onImport: () => {},
+        onPendingChange: () => {},
+      }),
+    );
+    expect(replacedMarkup).toContain(
+      'This Form 16 is for FY2024-25, but the selected financial year is FY2025-26. The selected year was left unchanged.',
+    );
     expect(filledForm16.salary).toMatchObject({
       specialAllowance: 1750000,
       perquisites: 50000,

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { forgotPassword, resetPassword, verifyEmail } from '../api';
+import { ApiError, forgotPassword, resetPassword, verifyEmail } from '../api';
 import { useAuth } from '../AuthContext';
 import { useSubmit } from '../useSubmit';
 import { AuthField, FormError, SubmitButton } from './AuthForm';
@@ -97,6 +97,8 @@ export function VerifyEmailPage({ token, onDone }: { token: string; onDone: () =
   const { refreshUser } = useAuth();
   const { error, isSubmitting, submit } = useSubmit();
   const [message, setMessage] = useState<string | undefined>();
+  const [passwordRequired, setPasswordRequired] = useState(false);
+  const [password, setPassword] = useState('');
 
   return (
     <div className="mx-auto max-w-sm px-4 py-16">
@@ -116,13 +118,35 @@ export function VerifyEmailPage({ token, onDone }: { token: string; onDone: () =
           onSubmit={(e) => {
             e.preventDefault();
             void submit(async () => {
-              setMessage(await verifyEmail(token));
-              await refreshUser();
+              try {
+                const result = await verifyEmail(token, passwordRequired ? password : undefined);
+                await refreshUser();
+                setMessage(result);
+              } catch (err) {
+                if (err instanceof ApiError && err.code === 'PASSWORD_REQUIRED') {
+                  setPasswordRequired(true);
+                  return;
+                }
+                throw err;
+              }
             });
           }}
         >
+          {passwordRequired && (
+            <AuthField
+              label="New password"
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              value={password}
+              onChange={setPassword}
+              hint="Choose a new password to secure the account. Existing sessions and any unverified two-step setup will be removed."
+            />
+          )}
           <FormError message={error} />
-          <SubmitButton isSubmitting={isSubmitting}>Confirm my email</SubmitButton>
+          <SubmitButton isSubmitting={isSubmitting}>
+            {passwordRequired ? 'Confirm and secure account' : 'Confirm my email'}
+          </SubmitButton>
         </form>
       )}
     </div>

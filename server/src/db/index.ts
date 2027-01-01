@@ -95,6 +95,7 @@ function migrate(db: Database.Database): void {
   addColumnIfMissing(db, 'users', 'mfa_setup_session', 'TEXT');
   addColumnIfMissing(db, 'users', 'mfa_setup_challenge', 'TEXT');
   addColumnIfMissing(db, 'users', 'mfa_setup_expires', 'INTEGER');
+  addColumnIfMissing(db, 'users', 'enrollment_binding', 'TEXT');
   if (addColumnIfMissing(db, 'users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0')) {
     // OAuth sign-in only ever accepted addresses the provider had verified.
     db.exec('UPDATE users SET email_verified = 1 WHERE oauth_provider IS NOT NULL');

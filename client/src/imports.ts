@@ -55,7 +55,15 @@ export function applyCapitalGainsImport(
   );
   const vdaTrades = summary.trades.filter((trade) => trade.assetClass === 'vda');
   const reportsVdaProceeds =
-    vdaTrades.length > 0 && vdaTrades.every((trade) => trade.proceedsReported);
+    vdaTrades.length > 0 && vdaTrades.every((trade) => trade.grossProceedsReported === true);
+  const reportsVdaGains =
+    vdaTrades.length > 0 &&
+    vdaTrades.every(
+      (trade) =>
+        trade.grossProceedsReported === true &&
+        trade.acquisitionCostReported === true &&
+        trade.gainNeedsManualReview !== true,
+    );
   const previousImported = form.capitalGainsLosses?.imported ?? EMPTY_LOSS_CONTRIBUTIONS;
   const imported: LossContributions = {
     equity: hasEquity
@@ -113,6 +121,8 @@ export function applyCapitalGainsImport(
       ? {
           ...form.vda,
           ...summary.vda,
+          gains: reportsVdaGains ? summary.vda.gains : form.vda.gains,
+          losses: reportsVdaGains ? summary.vda.losses : form.vda.losses,
           saleConsideration: reportsVdaProceeds
             ? summary.vda.saleConsideration
             : form.vda.saleConsideration,

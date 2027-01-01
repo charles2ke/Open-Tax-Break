@@ -1,14 +1,20 @@
 import { getConfig } from '@tax-break/tax-engine';
+import type { CapitalGainsStatementSummary } from '@tax-break/tax-engine';
 import type { FormState } from '../formTypes';
 import type { StatementReadPendingChange } from '../useStatementRead';
 import { applyCapitalGainsImport, setManualCapitalLoss } from '../imports';
 import { CapitalGainsStatementUpload } from './CapitalGainsStatementUpload';
 import { NumberField } from './NumberField';
+import { VdaManualReviewNotice } from './VdaSection';
+import type { VdaReviewStatus } from './VdaSection';
 
 interface Props {
   form: FormState;
   onChange: (updater: (form: FormState) => FormState) => void;
   onPendingChange: StatementReadPendingChange;
+  reviewStatus: VdaReviewStatus;
+  onReviewConfirmed: () => void;
+  onReviewStatusChange: (summary: CapitalGainsStatementSummary) => void;
 }
 
 function formatCurrency(amount: number): string {
@@ -23,7 +29,34 @@ function formatRate(rate: number): string {
   return `${Number((rate * 100).toFixed(2))}%`;
 }
 
-export function CapitalGainsSection({ form, onChange, onPendingChange }: Props) {
+export function updateVdaReviewStatus(
+  reviewStatus: VdaReviewStatus,
+  summary: CapitalGainsStatementSummary,
+): VdaReviewStatus {
+  const vdaTrades = summary.trades.filter((trade) => trade.assetClass === 'vda');
+  return {
+    gainLossTotals:
+      reviewStatus.gainLossTotals ||
+      vdaTrades.some(
+        (trade) =>
+          trade.grossProceedsReported !== true ||
+          trade.acquisitionCostReported !== true ||
+          trade.gainNeedsManualReview === true,
+      ),
+    saleConsideration:
+      reviewStatus.saleConsideration ||
+      vdaTrades.some((trade) => trade.grossProceedsReported !== true),
+  };
+}
+
+export function CapitalGainsSection({
+  form,
+  onChange,
+  onPendingChange,
+  reviewStatus,
+  onReviewConfirmed,
+  onReviewStatusChange,
+}: Props) {
   const capitalGains = form.capitalGains;
   const config = getConfig(form.assessmentYear);
   const rates = config.capitalGains;
@@ -38,10 +71,17 @@ export function CapitalGainsSection({ form, onChange, onPendingChange }: Props) 
         Gains from selling shares, mutual funds, property, or other capital assets during the year.
         Rates shown are the ones applicable to {config.label}.
       </p>
+      {(reviewStatus.gainLossTotals || reviewStatus.saleConsideration) && (
+        <VdaManualReviewNotice
+          reviewStatus={reviewStatus}
+          onReviewConfirmed={onReviewConfirmed}
+        />
+      )}
       <CapitalGainsStatementUpload
         variant="india"
         onPendingChange={onPendingChange}
         onImport={(summary) => {
+          onReviewStatusChange(summary);
           onChange((f) => applyCapitalGainsImport(f, summary));
         }}
       />
